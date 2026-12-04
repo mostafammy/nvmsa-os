@@ -1,6 +1,6 @@
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { AccentToken, SeatBranch, VisibleSeatTier } from '@shared/constants';
-import type { OrgUnitKind } from '@shared/types';
+import type { GovernanceAuditTargetType, OrgUnitKind } from '@shared/types';
 
 export const orgUnits = sqliteTable('org_units', {
   id: text('id').primaryKey(),
@@ -36,11 +36,55 @@ export const seatAllowedUnits = sqliteTable(
   (table) => [primaryKey({ columns: [table.seatCode, table.orgUnitId] })],
 );
 
+export const lcConfig = sqliteTable('lc_config', {
+  id: text('id').primaryKey(),
+  officerBookingEnabled: integer('officer_booking_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  pnsddFollowsOfficerFreeze: integer('pnsdd_follows_officer_freeze', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  bookingFreezeNotice: text('booking_freeze_notice'),
+  maxAdvanceBookingDays: integer('max_advance_booking_days'),
+  relocationsEnabled: integer('relocations_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const tierCapabilities = sqliteTable('tier_capabilities', {
+  tier: text('tier').$type<VisibleSeatTier>().primaryKey(),
+  canBookSlots: integer('can_book_slots', { mode: 'boolean' }).notNull().default(true),
+  canBookAnyUnit: integer('can_book_any_unit', { mode: 'boolean' }).notNull().default(false),
+  canMutateAnySlot: integer('can_mutate_any_slot', { mode: 'boolean' }).notNull().default(false),
+  canBackfillPastDates: integer('can_backfill_past_dates', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  canManageSeats: integer('can_manage_seats', { mode: 'boolean' }).notNull().default(false),
+  canManageOrgUnits: integer('can_manage_org_units', { mode: 'boolean' }).notNull().default(false),
+  canManageConfig: integer('can_manage_config', { mode: 'boolean' }).notNull().default(false),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const seatCapabilityOverrides = sqliteTable('seat_capability_overrides', {
+  seatCode: text('seat_code')
+    .primaryKey()
+    .references(() => officeSeats.seatCode, { onDelete: 'cascade' }),
+  canBookSlots: integer('can_book_slots', { mode: 'boolean' }),
+  canBookAnyUnit: integer('can_book_any_unit', { mode: 'boolean' }),
+  canMutateAnySlot: integer('can_mutate_any_slot', { mode: 'boolean' }),
+  canBackfillPastDates: integer('can_backfill_past_dates', { mode: 'boolean' }),
+  canManageSeats: integer('can_manage_seats', { mode: 'boolean' }),
+  canManageOrgUnits: integer('can_manage_org_units', { mode: 'boolean' }),
+  canManageConfig: integer('can_manage_config', { mode: 'boolean' }),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const seatAuditLogs = sqliteTable(
   'seat_audit_log',
   {
     id: text('id').primaryKey(),
-    targetType: text('target_type').$type<'SEAT' | 'ORG_UNIT'>().notNull(),
+    targetType: text('target_type').$type<GovernanceAuditTargetType>().notNull(),
     targetId: text('target_id').notNull(),
     actorId: text('actor_id').notNull(),
     actorRole: text('actor_role').notNull(),
@@ -56,5 +100,8 @@ export type OrgUnitRow = typeof orgUnits.$inferSelect;
 export type NewOrgUnitRow = typeof orgUnits.$inferInsert;
 export type OfficeSeatRow = typeof officeSeats.$inferSelect;
 export type SeatAllowedUnitRow = typeof seatAllowedUnits.$inferSelect;
+export type LcConfigRow = typeof lcConfig.$inferSelect;
+export type TierCapabilitiesRow = typeof tierCapabilities.$inferSelect;
+export type SeatCapabilityOverrideRow = typeof seatCapabilityOverrides.$inferSelect;
 export type SeatAuditLogRow = typeof seatAuditLogs.$inferSelect;
 export type NewSeatAuditLogRow = typeof seatAuditLogs.$inferInsert;

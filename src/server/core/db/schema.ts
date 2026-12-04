@@ -51,10 +51,13 @@ export const verifications = sqliteTable('verification', {
 });
 
 export {
+  lcConfig,
   officeSeats,
   orgUnits,
   seatAllowedUnits,
   seatAuditLogs,
+  seatCapabilityOverrides,
+  tierCapabilities,
 } from '../../modules/admin/admin.table';
 export {
   idempotencyKeys,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidIsoDate, isValidYearMonth } from '../utils/date';
+import { LcConfigPublicSchema } from './admin.schema';
 import { OrgUnitSchema } from './auth.schema';
 
 export const IsoDateSchema = z
@@ -169,6 +170,7 @@ export const MonthScheduleResponseSchema = z.object({
   gridStart: IsoDateSchema,
   gridEnd: IsoDateSchema,
   serverTodayCairo: IsoDateSchema,
+  lcPolicy: LcConfigPublicSchema.optional(),
   orgUnits: z.array(OrgUnitSchema),
   slots: z.array(PublicSlotViewSchema.or(ManagedSlotViewSchema)),
 });

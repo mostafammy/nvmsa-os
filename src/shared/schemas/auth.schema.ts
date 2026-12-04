@@ -8,11 +8,13 @@ export const OrgUnitKindSchema = z.enum(['COMMITTEE', 'DIVISION', 'BOARD']);
 export const AccentTokenSchema = z.enum(ACCENT_TOKENS);
 
 export const SeatCapabilitiesSchema = z.object({
+  canBookSlots: z.boolean(),
   canBookAnyUnit: z.boolean(),
   canMutateAnySlot: z.boolean(),
   canBackfillPastDates: z.boolean(),
   canManageSeats: z.boolean(),
   canManageOrgUnits: z.boolean(),
+  canManageConfig: z.boolean(),
   canSeeSuperAdmin: z.boolean(),
 });
 
