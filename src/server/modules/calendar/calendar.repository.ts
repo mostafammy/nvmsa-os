@@ -1,8 +1,9 @@
 import type { D1Database, D1PreparedStatement, D1Result } from '@cloudflare/workers-types';
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
-import type { ContentType, OrgUnit, SlotStatus } from '@shared/types';
+import { DEFAULT_LC_CONFIG } from '@shared/constants';
+import type { ContentType, LcConfigPublic, OrgUnit, SlotStatus } from '@shared/types';
 import type { AppDatabase } from '../../core/db/client';
-import { orgUnits } from '../../core/db/schema';
+import { lcConfig, orgUnits } from '../../core/db/schema';
 import {
   ConflictError,
   NotFoundError,
@@ -104,6 +105,7 @@ export interface OverrideSlotAtomicResult {
 }
 
 export interface ISlotRepository {
+  getLcPolicy(): Promise<LcConfigPublic>;
   listOrgUnits(): Promise<OrgUnit[]>;
   findOrgUnitById(id: string): Promise<OrgUnit | null>;
   findById(id: string): Promise<PostSlotRow | null>;
@@ -154,6 +156,31 @@ export class D1SlotRepository implements ISlotRepository {
     private readonly db: AppDatabase,
     private readonly d1: D1Database,
   ) {}
+
+  async getLcPolicy(): Promise<LcConfigPublic> {
+    try {
+      const [row] = await this.db
+        .select()
+        .from(lcConfig)
+        .where(eq(lcConfig.id, 'default'))
+        .limit(1);
+      if (!row) {
+        return { ...DEFAULT_LC_CONFIG };
+      }
+      return {
+        officerBookingEnabled: row.officerBookingEnabled,
+        pnsddFollowsOfficerFreeze: row.pnsddFollowsOfficerFreeze,
+        bookingFreezeNotice: row.bookingFreezeNotice,
+        maxAdvanceBookingDays: row.maxAdvanceBookingDays,
+        relocationsEnabled: row.relocationsEnabled,
+      };
+    } catch (error) {
+      if (error instanceof Error && error.message.toLowerCase().includes('no such table')) {
+        return { ...DEFAULT_LC_CONFIG };
+      }
+      throw error;
+    }
+  }
 
   async listOrgUnits(): Promise<OrgUnit[]> {
     const rows = await this.db
@@ -658,6 +685,7 @@ export class InMemorySlotRepository implements ISlotRepository {
   private readonly rows = new Map<string, PostSlotRow>();
   private readonly logs: SlotAuditLogRow[] = [];
   private readonly idemp = new Map<string, IdempotencyKeyRow>();
+  private lcPolicyState: LcConfigPublic = { ...DEFAULT_LC_CONFIG };
 
   constructor(seedOrgUnits: OrgUnit[] = [], seedSlots: PostSlotRow[] = []) {
     for (const unit of seedOrgUnits) {
@@ -666,6 +694,14 @@ export class InMemorySlotRepository implements ISlotRepository {
     for (const slot of seedSlots) {
       this.rows.set(slot.id, { ...slot });
     }
+  }
+
+  async setLcPolicy(policy: LcConfigPublic): Promise<void> {
+    this.lcPolicyState = { ...policy };
+  }
+
+  async getLcPolicy(): Promise<LcConfigPublic> {
+    return { ...this.lcPolicyState };
   }
 
   private idempKey(key: string, userId: string, route: string): string {

@@ -7,6 +7,7 @@ import type {
   BookSlotInput,
   CancelSlotInput,
   ConflictWinnerPayload,
+  LcConfigPublic,
   ManagedSlotView,
   MonthScheduleResponse,
   OverrideSlotInput,
@@ -161,6 +162,28 @@ export class CalendarService {
     }
   }
 
+  private assertDateWithinAdvanceWindow(
+    isoDate: string,
+    actor: SeatSessionUser,
+    lcPolicy: LcConfigPublic,
+  ): void {
+    const todayCairo = getTodayCairoDate(this.clock());
+    if (!this.policy.canBookWithinAdvanceWindow(actor, isoDate, todayCairo, lcPolicy)) {
+      throw new ValidationError(
+        `Cannot book more than ${lcPolicy.maxAdvanceBookingDays} days ahead in Cairo time`,
+      );
+    }
+  }
+
+  private assertCanBookSlots(actor: SeatSessionUser, lcPolicy: LcConfigPublic): void {
+    if (!this.policy.canBookSlots(actor)) {
+      throw new ForbiddenError(
+        lcPolicy.bookingFreezeNotice ??
+          'Spot booking is currently restricted to Executive Board members.',
+      );
+    }
+  }
+
   private async assertValidActiveOrgUnit(actor: SeatSessionUser, orgUnitId: string): Promise<void> {
     if (!this.policy.canBookForOrgUnit(actor, orgUnitId)) {
       throw new ForbiddenError(`Seat ${actor.seatCode} cannot schedule posts for ${orgUnitId}`);
@@ -259,7 +282,8 @@ export class CalendarService {
       throw new ValidationError(`Invalid month format: ${month}`);
     }
     const { gridStart, gridEnd } = getGridDateBounds(month);
-    const [orgUnits, bookedRows] = await Promise.all([
+    const [lcPolicy, orgUnits, bookedRows] = await Promise.all([
+      this.repo.getLcPolicy(),
       this.repo.listOrgUnits(),
       this.repo.listBookedInRange(gridStart, gridEnd),
     ]);
@@ -274,6 +298,7 @@ export class CalendarService {
       gridStart,
       gridEnd,
       serverTodayCairo: getTodayCairoDate(this.clock()),
+      lcPolicy,
       orgUnits,
       slots,
     };
@@ -306,8 +331,11 @@ export class CalendarService {
     if (!isValidIsoDate(input.postDate)) {
       throw new ValidationError(`Invalid calendar date: ${input.postDate}`);
     }
+    const lcPolicy = await this.repo.getLcPolicy();
+    this.assertCanBookSlots(validActor, lcPolicy);
     await this.assertValidActiveOrgUnit(validActor, input.orgUnitId);
     this.assertNotPastDate(input.postDate, validActor);
+    this.assertDateWithinAdvanceWindow(input.postDate, validActor, lcPolicy);
 
     const requestHash = await computeRequestHash(input);
     const replay = await this.checkIdempotency<SlotMutationResponse>(ctx, validActor, requestHash);
@@ -495,6 +523,11 @@ export class CalendarService {
     const validActor = this.assertAuthenticatedSeat(actor, 'queue a slot for relocation');
     this.assertReasonIfSuperAdmin(validActor, input.reason);
 
+    const lcPolicy = await this.repo.getLcPolicy();
+    if (!this.policy.canRelocateSlots(validActor, lcPolicy)) {
+      throw new ForbiddenError('Slot relocations are currently paused by LC administration');
+    }
+
     const requestHash = await computeRequestHash({ id, ...input });
     const replay = await this.checkIdempotency<SlotMutationResponse>(ctx, validActor, requestHash);
     if (replay) return replay;
@@ -590,7 +623,12 @@ export class CalendarService {
     if (!isValidIsoDate(input.targetDate)) {
       throw new ValidationError(`Invalid target date: ${input.targetDate}`);
     }
+    const lcPolicy = await this.repo.getLcPolicy();
+    if (!this.policy.canRelocateSlots(validActor, lcPolicy)) {
+      throw new ForbiddenError('Slot relocations are currently paused by LC administration');
+    }
     this.assertNotPastDate(input.targetDate, validActor);
+    this.assertDateWithinAdvanceWindow(input.targetDate, validActor, lcPolicy);
 
     const requestHash = await computeRequestHash({ id, ...input });
     const replay = await this.checkIdempotency<SlotMutationResponse>(ctx, validActor, requestHash);
@@ -690,8 +728,11 @@ export class CalendarService {
     if (!isValidIsoDate(input.postDate)) {
       throw new ValidationError(`Invalid calendar date: ${input.postDate}`);
     }
+    const lcPolicy = await this.repo.getLcPolicy();
+    this.assertCanBookSlots(validActor, lcPolicy);
     await this.assertValidActiveOrgUnit(validActor, input.orgUnitId);
     this.assertNotPastDate(input.postDate, validActor);
+    this.assertDateWithinAdvanceWindow(input.postDate, validActor, lcPolicy);
 
     const requestHash = await computeRequestHash(input);
     const replay = await this.checkIdempotency<OverrideSlotResponse>(ctx, validActor, requestHash);

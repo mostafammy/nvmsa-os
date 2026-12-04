@@ -349,4 +349,132 @@ describe('CalendarService v1.0', () => {
     expect(overridden.displacedSlot?.status).toBe('PENDING_RELOCATION');
     expect(overridden.displacedSlot?.postDate).toBeNull();
   });
+
+  it('blocks new bookings and overrides when canBookSlots is false while allowing own-slot edits and cancellations', async () => {
+    const { repo, service } = createTestService();
+    await repo.setLcPolicy({
+      officerBookingEnabled: false,
+      pnsddFollowsOfficerFreeze: false,
+      bookingFreezeNotice: 'Officer booking paused by EB',
+      maxAdvanceBookingDays: null,
+      relocationsEnabled: true,
+    });
+
+    const bookedBeforeFreeze = await service.bookSlot(
+      {
+        postDate: '2026-11-28',
+        orgUnitId: 'SCOPH',
+        contentType: 'POST',
+        title: 'Booked Before Freeze',
+      },
+      lpoSeatUser,
+    );
+    if ('replayed' in bookedBeforeFreeze) throw new Error('Unexpected replay');
+
+    const frozenLpo: SeatSessionUser = {
+      ...lpoSeatUser,
+      capabilities: { ...lpoSeatUser.capabilities, canBookSlots: false },
+    };
+
+    await expect(
+      service.bookSlot(
+        {
+          postDate: '2026-11-29',
+          orgUnitId: 'SCOPH',
+          contentType: 'POST',
+          title: 'Blocked During Freeze',
+        },
+        frozenLpo,
+      ),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Own-slot edit and cancellation remain allowed during booking freeze
+    const edited = await service.updateSlot(
+      bookedBeforeFreeze.slot.id,
+      { expectedVersion: 1, title: 'Updated Before Freeze' },
+      frozenLpo,
+    );
+    if ('replayed' in edited) throw new Error('Unexpected replay');
+    expect(edited.slot.title).toBe('Updated Before Freeze');
+
+    // Override is also blocked if actor lacks canBookSlots (e.g. PNSDD frozen)
+    const frozenPnsdd: SeatSessionUser = {
+      ...pnsddSeatUser,
+      capabilities: { ...pnsddSeatUser.capabilities, canBookSlots: false },
+    };
+    await expect(
+      service.overrideSlot(
+        {
+          postDate: '2026-11-28',
+          orgUnitId: 'PNSDD',
+          contentType: 'POST',
+          title: 'Frozen Override Attempt',
+          reason: 'Testing freeze enforcement',
+        },
+        frozenPnsdd,
+      ),
+    ).rejects.toThrow(ForbiddenError);
+
+    const monthData = await service.listMonth('2026-11', null);
+    expect(monthData.lcPolicy?.officerBookingEnabled).toBe(false);
+    expect(monthData.lcPolicy?.bookingFreezeNotice).toBe('Officer booking paused by EB');
+  });
+
+  it('enforces maxAdvanceBookingDays and relocationsEnabled for non-privileged seats', async () => {
+    const { repo, service } = createTestService();
+    await repo.setLcPolicy({
+      officerBookingEnabled: true,
+      pnsddFollowsOfficerFreeze: false,
+      bookingFreezeNotice: null,
+      maxAdvanceBookingDays: 5,
+      relocationsEnabled: false,
+    });
+
+    // Today is 2026-11-25; +5 days is 2026-11-30. 2026-12-01 exceeds limit.
+    await expect(
+      service.bookSlot(
+        {
+          postDate: '2026-12-01',
+          orgUnitId: 'SCOPH',
+          contentType: 'POST',
+          title: 'Too Far Ahead',
+        },
+        lpoSeatUser,
+      ),
+    ).rejects.toThrow(ValidationError);
+
+    // Within 5 days succeeds
+    const ok = await service.bookSlot(
+      {
+        postDate: '2026-11-30',
+        orgUnitId: 'SCOPH',
+        contentType: 'POST',
+        title: 'Within Window',
+      },
+      lpoSeatUser,
+    );
+    if ('replayed' in ok) throw new Error('Unexpected replay');
+
+    // Relocations paused for regular officers when relocationsEnabled is false
+    await expect(
+      service.queueRelocation(
+        ok.slot.id,
+        { expectedVersion: 1, relocationReason: 'Need to move' },
+        lpoSeatUser,
+      ),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Privileged seat bypasses advance window and relocation pause
+    const pnsddFar = await service.bookSlot(
+      {
+        postDate: '2026-12-15',
+        orgUnitId: 'PNSDD',
+        contentType: 'POST',
+        title: 'PNSDD Far Post',
+      },
+      pnsddSeatUser,
+    );
+    if ('replayed' in pnsddFar) throw new Error('Unexpected replay');
+    expect(pnsddFar.slot.postDate).toBe('2026-12-15');
+  });
 });

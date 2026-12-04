@@ -1,8 +1,10 @@
-import type { SeatSessionUser } from '@shared/types';
+import type { LcConfigPublic, SeatSessionUser } from '@shared/types';
+import { addDaysIsoDate } from '@shared/utils';
 import type { PostSlotRow } from './calendar.table';
 
 export interface CalendarPolicy {
   canViewManagedFields(user: SeatSessionUser | null): boolean;
+  canBookSlots(user: SeatSessionUser | null): boolean;
   canBookForOrgUnit(user: SeatSessionUser | null, orgUnitId: string): boolean;
   canMutateSlot(
     user: SeatSessionUser | null,
@@ -10,12 +12,23 @@ export interface CalendarPolicy {
   ): boolean;
   canBackfillPastDates(user: SeatSessionUser | null): boolean;
   canOverrideSlot(user: SeatSessionUser | null): boolean;
+  canBookWithinAdvanceWindow(
+    user: SeatSessionUser | null,
+    isoDate: string,
+    todayCairo: string,
+    lcPolicy: LcConfigPublic,
+  ): boolean;
+  canRelocateSlots(user: SeatSessionUser | null, lcPolicy: LcConfigPublic): boolean;
   requiresSuperAdminReason(user: SeatSessionUser | null): boolean;
 }
 
 export const defaultCalendarPolicy: CalendarPolicy = {
   canViewManagedFields(user) {
     return user !== null;
+  },
+
+  canBookSlots(user) {
+    return user !== null && user.capabilities.canBookSlots;
   },
 
   canBookForOrgUnit(user, orgUnitId) {
@@ -35,7 +48,21 @@ export const defaultCalendarPolicy: CalendarPolicy = {
   },
 
   canOverrideSlot(user) {
-    return user !== null && user.capabilities.canMutateAnySlot;
+    return user !== null && user.capabilities.canMutateAnySlot && user.capabilities.canBookSlots;
+  },
+
+  canBookWithinAdvanceWindow(user, isoDate, todayCairo, lcPolicy) {
+    if (!user) return false;
+    if (user.capabilities.canMutateAnySlot) return true;
+    if (lcPolicy.maxAdvanceBookingDays === null) return true;
+    const maxAllowedDate = addDaysIsoDate(todayCairo, lcPolicy.maxAdvanceBookingDays);
+    return isoDate <= maxAllowedDate;
+  },
+
+  canRelocateSlots(user, lcPolicy) {
+    if (!user) return false;
+    if (user.capabilities.canMutateAnySlot) return true;
+    return lcPolicy.relocationsEnabled;
   },
 
   requiresSuperAdminReason(user) {
