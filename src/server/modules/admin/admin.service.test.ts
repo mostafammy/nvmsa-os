@@ -141,4 +141,94 @@ describe('AdminService Governance', () => {
     expect(created.id).toBe('MEDTECH');
     expect(created.accentToken).toBe('teal');
   });
+
+  it('freezes officer booking via LC config and optionally clears seat booking exceptions atomically', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS);
+    const service = new AdminService(repo, () => new Date('2026-12-03T10:00:00.000Z'));
+
+    // First grant LPO an explicit booking override
+    await service.updateSeatOverride('LPO', { canBookSlots: true }, presActor, 'req-ovr');
+    let overview = await service.getPermissionsOverview(presActor);
+    expect(overview.seats.find((s) => s.seatCode === 'LPO')?.effectiveCapabilities.canBookSlots).toBe(true);
+
+    // Freeze officers WITHOUT clearing overrides -> LPO retains explicit exception
+    await service.updateLcConfig({ officerBookingEnabled: false }, presActor, 'req-freeze-1');
+    overview = await service.getPermissionsOverview(presActor);
+    expect(overview.lcConfig.officerBookingEnabled).toBe(false);
+    expect(overview.seats.find((s) => s.seatCode === 'LPO')?.effectiveCapabilities.canBookSlots).toBe(true);
+
+    // Freeze officers WITH clearBookingOverrides -> LPO exception cleared and becomes blocked
+    await service.updateLcConfig(
+      { officerBookingEnabled: false, clearBookingOverrides: true, bookingFreezeNotice: 'EB only' },
+      presActor,
+      'req-freeze-2',
+    );
+    overview = await service.getPermissionsOverview(presActor);
+    expect(overview.lcConfig.bookingFreezeNotice).toBe('EB only');
+    expect(overview.seats.find((s) => s.seatCode === 'LPO')?.effectiveCapabilities.canBookSlots).toBe(false);
+    expect(overview.seats.find((s) => s.seatCode === 'PRES')?.effectiveCapabilities.canBookSlots).toBe(true);
+  });
+
+  it('protects eb_president locked governance capabilities and allows resetting seat overrides', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS);
+    const service = new AdminService(repo);
+
+    await expect(
+      service.updateTierPolicy('eb_president', { canManageConfig: false }, presActor),
+    ).rejects.toThrow(ConflictError);
+
+    await expect(
+      service.updateSeatOverride('PRES', { canManageSeats: false }, presActor),
+    ).rejects.toThrow(ConflictError);
+
+    const updated = await service.updateSeatOverride(
+      'LPO',
+      { canBookSlots: false, canBackfillPastDates: true },
+      presActor,
+    );
+    expect(updated.effectiveCapabilities.canBookSlots).toBe(false);
+    expect(updated.effectiveCapabilities.canBackfillPastDates).toBe(true);
+
+    await service.resetSeatOverride('LPO', undefined, presActor);
+    const overview = await service.getPermissionsOverview(presActor);
+    const lpo = overview.seats.find((s) => s.seatCode === 'LPO');
+    expect(lpo?.effectiveCapabilities.canBookSlots).toBe(true);
+    expect(lpo?.effectiveCapabilities.canBackfillPastDates).toBe(false);
+  });
+
+  it('updates seat allowed org units atomically and rejects unknown org unit codes', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS);
+    const service = new AdminService(repo);
+
+    await expect(
+      service.updateSeatScope('LPO', { allowedOrgUnits: ['UNKNOWN_UNIT'] }, presActor),
+    ).rejects.toThrow(ValidationError);
+
+    const updated = await service.updateSeatScope(
+      'LPO',
+      { allowedOrgUnits: ['SCOPH', 'SCOME'] },
+      presActor,
+    );
+    expect(updated.allowedOrgUnits).toEqual(['SCOPH', 'SCOME']);
+  });
+
+  it('masks super_admin actor identity in governance audit logs for non-super_admin viewers', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS);
+    const service = new AdminService(repo);
+
+    await service.updateLcConfig(
+      { officerBookingEnabled: false, reason: 'Emergency maintenance' },
+      superAdminActor,
+      'req-sa',
+    );
+
+    const presView = await service.listAuditLogs({}, presActor);
+    expect(presView).toHaveLength(1);
+    expect(presView[0]?.actorId).toBeNull();
+    expect(presView[0]?.actorRole).toBe('system');
+
+    const saView = await service.listAuditLogs({}, superAdminActor);
+    expect(saView[0]?.actorId).toBe('u-sa');
+    expect(saView[0]?.actorRole).toBe('super_admin');
+  });
 });

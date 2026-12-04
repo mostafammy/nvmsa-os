@@ -1,18 +1,47 @@
-import { asc, eq, inArray, sql } from 'drizzle-orm';
-import type { AccentToken } from '@shared/constants';
-import type { OfficeSeatView, OrgUnit, OrgUnitKind } from '@shared/types';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import {
+  CONFIGURABLE_CAPABILITIES,
+  DEFAULT_LC_CONFIG,
+  getCapabilitiesForTier,
+  VISIBLE_SEAT_TIERS,
+  type AccentToken,
+  type ConfigurableCapabilityKey,
+  type VisibleSeatTier,
+} from '@shared/constants';
+import type {
+  AuditLogQuery,
+  LcConfig,
+  NullableConfigurableCapabilitiesDto,
+  OfficeSeatView,
+  OrgUnit,
+  OrgUnitKind,
+  SeatGovernanceAuditEntry,
+  TierPolicyView,
+} from '@shared/types';
 import type { AppDatabase } from '../../core/db/client';
 import { sessions, users } from '../../core/db/schema';
 import { ConflictError } from '../../core/errors/domain-errors';
 import {
+  lcConfig,
   officeSeats,
   orgUnits,
   seatAllowedUnits,
   seatAuditLogs,
+  seatCapabilityOverrides,
+  tierCapabilities,
+  type LcConfigRow,
   type NewSeatAuditLogRow,
   type OfficeSeatRow,
   type OrgUnitRow,
+  type SeatCapabilityOverrideRow,
+  type TierCapabilitiesRow,
 } from './admin.table';
+
+export interface SeatOverrideRecord {
+  seatCode: string;
+  overrides: NullableConfigurableCapabilitiesDto;
+  updatedAt: string | null;
+}
 
 export interface UpdateSeatAtomicCommand {
   seatCode: string;
@@ -20,6 +49,13 @@ export interface UpdateSeatAtomicCommand {
   nextEmail?: string;
   nextIsActive?: boolean;
   revokeOldSessions: boolean;
+  updatedAt: string;
+  audit: NewSeatAuditLogRow;
+}
+
+export interface UpdateSeatScopeAtomicCommand {
+  seatCode: string;
+  allowedOrgUnits: string[];
   updatedAt: string;
   audit: NewSeatAuditLogRow;
 }
@@ -36,6 +72,30 @@ export interface UpsertOrgUnitAtomicCommand {
   audit: NewSeatAuditLogRow;
 }
 
+export interface UpdateLcConfigAtomicCommand {
+  next: LcConfig;
+  clearBookingOverrides: boolean;
+  audit: NewSeatAuditLogRow;
+}
+
+export interface UpdateTierPolicyAtomicCommand {
+  tier: VisibleSeatTier;
+  next: TierPolicyView;
+  audit: NewSeatAuditLogRow;
+}
+
+export interface UpsertSeatOverrideAtomicCommand {
+  seatCode: string;
+  overrides: NullableConfigurableCapabilitiesDto;
+  updatedAt: string;
+  audit: NewSeatAuditLogRow;
+}
+
+export interface DeleteSeatOverrideAtomicCommand {
+  seatCode: string;
+  audit: NewSeatAuditLogRow;
+}
+
 export interface IAdminRepository {
   listOrgUnits(): Promise<OrgUnit[]>;
   findOrgUnitById(id: string): Promise<OrgUnit | null>;
@@ -44,6 +104,17 @@ export interface IAdminRepository {
   findSeatByCode(seatCode: string): Promise<OfficeSeatView | null>;
   countActivePresidents(): Promise<number>;
   updateSeatAtomic(cmd: UpdateSeatAtomicCommand): Promise<OfficeSeatView>;
+  updateSeatAllowedUnitsAtomic(cmd: UpdateSeatScopeAtomicCommand): Promise<OfficeSeatView>;
+  getLcConfig(): Promise<LcConfig>;
+  updateLcConfigAtomic(cmd: UpdateLcConfigAtomicCommand): Promise<LcConfig>;
+  listTierPolicies(): Promise<TierPolicyView[]>;
+  findTierPolicy(tier: VisibleSeatTier): Promise<TierPolicyView | null>;
+  updateTierPolicyAtomic(cmd: UpdateTierPolicyAtomicCommand): Promise<TierPolicyView>;
+  listSeatOverrides(): Promise<SeatOverrideRecord[]>;
+  findSeatOverride(seatCode: string): Promise<SeatOverrideRecord | null>;
+  upsertSeatOverrideAtomic(cmd: UpsertSeatOverrideAtomicCommand): Promise<SeatOverrideRecord>;
+  deleteSeatOverrideAtomic(cmd: DeleteSeatOverrideAtomicCommand): Promise<void>;
+  listGovernanceAuditLogs(query: AuditLogQuery): Promise<SeatGovernanceAuditEntry[]>;
 }
 
 function mapOrgUnitRow(row: OrgUnitRow): OrgUnit {
@@ -70,6 +141,67 @@ function mapSeatRow(row: OfficeSeatRow, allowedOrgUnits: string[]): OfficeSeatVi
     allowedOrgUnits,
     updatedAt: row.updatedAt,
   };
+}
+
+function mapLcConfigRow(row: LcConfigRow): LcConfig {
+  return {
+    id: row.id,
+    officerBookingEnabled: row.officerBookingEnabled,
+    pnsddFollowsOfficerFreeze: row.pnsddFollowsOfficerFreeze,
+    bookingFreezeNotice: row.bookingFreezeNotice,
+    maxAdvanceBookingDays: row.maxAdvanceBookingDays,
+    relocationsEnabled: row.relocationsEnabled,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function buildDefaultTierPolicy(tier: VisibleSeatTier): TierPolicyView {
+  const base = getCapabilitiesForTier(tier);
+  return {
+    tier,
+    canBookSlots: base.canBookSlots,
+    canBookAnyUnit: base.canBookAnyUnit,
+    canMutateAnySlot: base.canMutateAnySlot,
+    canBackfillPastDates: base.canBackfillPastDates,
+    canManageSeats: base.canManageSeats,
+    canManageOrgUnits: base.canManageOrgUnits,
+    canManageConfig: base.canManageConfig,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function mapTierCapabilitiesRow(row: TierCapabilitiesRow): TierPolicyView {
+  return {
+    tier: row.tier,
+    canBookSlots: row.canBookSlots,
+    canBookAnyUnit: row.canBookAnyUnit,
+    canMutateAnySlot: row.canMutateAnySlot,
+    canBackfillPastDates: row.canBackfillPastDates,
+    canManageSeats: row.canManageSeats,
+    canManageOrgUnits: row.canManageOrgUnits,
+    canManageConfig: row.canManageConfig,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapSeatOverrideRow(row: SeatCapabilityOverrideRow): SeatOverrideRecord {
+  const overrides: NullableConfigurableCapabilitiesDto = {};
+  for (const { key } of CONFIGURABLE_CAPABILITIES) {
+    overrides[key] = row[key] ?? null;
+  }
+  return {
+    seatCode: row.seatCode,
+    overrides,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function emptyOverrides(): NullableConfigurableCapabilitiesDto {
+  const result: NullableConfigurableCapabilitiesDto = {};
+  for (const { key } of CONFIGURABLE_CAPABILITIES) {
+    result[key] = null;
+  }
+  return result;
 }
 
 function isUniqueConstraintFailure(error: unknown): boolean {
@@ -216,11 +348,214 @@ export class D1AdminRepository implements IAdminRepository {
     }
     return updated;
   }
+
+  async updateSeatAllowedUnitsAtomic(cmd: UpdateSeatScopeAtomicCommand): Promise<OfficeSeatView> {
+    const deleteOp = this.db
+      .delete(seatAllowedUnits)
+      .where(eq(seatAllowedUnits.seatCode, cmd.seatCode));
+    const insertOp = this.db.insert(seatAllowedUnits).values(
+      cmd.allowedOrgUnits.map((orgUnitId) => ({
+        seatCode: cmd.seatCode,
+        orgUnitId,
+      })),
+    );
+    const touchSeatOp = this.db
+      .update(officeSeats)
+      .set({ updatedAt: cmd.updatedAt })
+      .where(eq(officeSeats.seatCode, cmd.seatCode));
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+
+    await this.db.batch([deleteOp, insertOp, touchSeatOp, auditOp]);
+
+    const updated = await this.findSeatByCode(cmd.seatCode);
+    if (!updated) {
+      throw new Error(`Seat ${cmd.seatCode} vanished after scope update`);
+    }
+    return updated;
+  }
+
+  async getLcConfig(): Promise<LcConfig> {
+    const [row] = await this.db.select().from(lcConfig).where(eq(lcConfig.id, 'default')).limit(1);
+    if (!row) {
+      return {
+        id: 'default',
+        ...DEFAULT_LC_CONFIG,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+    }
+    return mapLcConfigRow(row);
+  }
+
+  async updateLcConfigAtomic(cmd: UpdateLcConfigAtomicCommand): Promise<LcConfig> {
+    const upsertOp = this.db
+      .insert(lcConfig)
+      .values(cmd.next)
+      .onConflictDoUpdate({
+        target: lcConfig.id,
+        set: {
+          officerBookingEnabled: cmd.next.officerBookingEnabled,
+          pnsddFollowsOfficerFreeze: cmd.next.pnsddFollowsOfficerFreeze,
+          bookingFreezeNotice: cmd.next.bookingFreezeNotice,
+          maxAdvanceBookingDays: cmd.next.maxAdvanceBookingDays,
+          relocationsEnabled: cmd.next.relocationsEnabled,
+          updatedAt: cmd.next.updatedAt,
+        },
+      });
+
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+
+    if (cmd.clearBookingOverrides) {
+      const clearOverridesOp = this.db
+        .update(seatCapabilityOverrides)
+        .set({ canBookSlots: null, updatedAt: cmd.next.updatedAt });
+      await this.db.batch([upsertOp, clearOverridesOp, auditOp]);
+    } else {
+      await this.db.batch([upsertOp, auditOp]);
+    }
+
+    return this.getLcConfig();
+  }
+
+  async listTierPolicies(): Promise<TierPolicyView[]> {
+    const rows = await this.db.select().from(tierCapabilities);
+    const byTier = new Map<VisibleSeatTier, TierPolicyView>();
+    for (const row of rows) {
+      byTier.set(row.tier, mapTierCapabilitiesRow(row));
+    }
+    return VISIBLE_SEAT_TIERS.map((tier) => byTier.get(tier) ?? buildDefaultTierPolicy(tier));
+  }
+
+  async findTierPolicy(tier: VisibleSeatTier): Promise<TierPolicyView | null> {
+    const [row] = await this.db
+      .select()
+      .from(tierCapabilities)
+      .where(eq(tierCapabilities.tier, tier))
+      .limit(1);
+    return row ? mapTierCapabilitiesRow(row) : buildDefaultTierPolicy(tier);
+  }
+
+  async updateTierPolicyAtomic(cmd: UpdateTierPolicyAtomicCommand): Promise<TierPolicyView> {
+    const upsertOp = this.db
+      .insert(tierCapabilities)
+      .values(cmd.next)
+      .onConflictDoUpdate({
+        target: tierCapabilities.tier,
+        set: {
+          canBookSlots: cmd.next.canBookSlots,
+          canBookAnyUnit: cmd.next.canBookAnyUnit,
+          canMutateAnySlot: cmd.next.canMutateAnySlot,
+          canBackfillPastDates: cmd.next.canBackfillPastDates,
+          canManageSeats: cmd.next.canManageSeats,
+          canManageOrgUnits: cmd.next.canManageOrgUnits,
+          canManageConfig: cmd.next.canManageConfig,
+          updatedAt: cmd.next.updatedAt,
+        },
+      });
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+
+    await this.db.batch([upsertOp, auditOp]);
+    return (await this.findTierPolicy(cmd.tier)) ?? cmd.next;
+  }
+
+  async listSeatOverrides(): Promise<SeatOverrideRecord[]> {
+    const rows = await this.db.select().from(seatCapabilityOverrides);
+    return rows.map(mapSeatOverrideRow);
+  }
+
+  async findSeatOverride(seatCode: string): Promise<SeatOverrideRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(seatCapabilityOverrides)
+      .where(eq(seatCapabilityOverrides.seatCode, seatCode))
+      .limit(1);
+    return row ? mapSeatOverrideRow(row) : null;
+  }
+
+  async upsertSeatOverrideAtomic(cmd: UpsertSeatOverrideAtomicCommand): Promise<SeatOverrideRecord> {
+    const values = {
+      seatCode: cmd.seatCode,
+      canBookSlots: cmd.overrides.canBookSlots ?? null,
+      canBookAnyUnit: cmd.overrides.canBookAnyUnit ?? null,
+      canMutateAnySlot: cmd.overrides.canMutateAnySlot ?? null,
+      canBackfillPastDates: cmd.overrides.canBackfillPastDates ?? null,
+      canManageSeats: cmd.overrides.canManageSeats ?? null,
+      canManageOrgUnits: cmd.overrides.canManageOrgUnits ?? null,
+      canManageConfig: cmd.overrides.canManageConfig ?? null,
+      updatedAt: cmd.updatedAt,
+    };
+
+    const upsertOp = this.db
+      .insert(seatCapabilityOverrides)
+      .values(values)
+      .onConflictDoUpdate({
+        target: seatCapabilityOverrides.seatCode,
+        set: {
+          canBookSlots: values.canBookSlots,
+          canBookAnyUnit: values.canBookAnyUnit,
+          canMutateAnySlot: values.canMutateAnySlot,
+          canBackfillPastDates: values.canBackfillPastDates,
+          canManageSeats: values.canManageSeats,
+          canManageOrgUnits: values.canManageOrgUnits,
+          canManageConfig: values.canManageConfig,
+          updatedAt: values.updatedAt,
+        },
+      });
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+
+    await this.db.batch([upsertOp, auditOp]);
+    return {
+      seatCode: cmd.seatCode,
+      overrides: { ...cmd.overrides },
+      updatedAt: cmd.updatedAt,
+    };
+  }
+
+  async deleteSeatOverrideAtomic(cmd: DeleteSeatOverrideAtomicCommand): Promise<void> {
+    const deleteOp = this.db
+      .delete(seatCapabilityOverrides)
+      .where(eq(seatCapabilityOverrides.seatCode, cmd.seatCode));
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+    await this.db.batch([deleteOp, auditOp]);
+  }
+
+  async listGovernanceAuditLogs(query: AuditLogQuery): Promise<SeatGovernanceAuditEntry[]> {
+    const conditions = [];
+    if (query.targetType) {
+      conditions.push(eq(seatAuditLogs.targetType, query.targetType));
+    }
+    if (query.targetId) {
+      conditions.push(eq(seatAuditLogs.targetId, query.targetId));
+    }
+    const limit = query.limit ?? 50;
+
+    const base = this.db.select().from(seatAuditLogs);
+    const filtered = conditions.length > 0 ? base.where(and(...conditions)) : base;
+    const rows = await filtered.orderBy(desc(seatAuditLogs.createdAt)).limit(limit);
+
+    return rows.map((row) => ({
+      id: row.id,
+      targetType: row.targetType,
+      targetId: row.targetId,
+      actorId: row.actorId,
+      actorRole: row.actorRole,
+      action: row.action,
+      diffJson: row.diffJson,
+      requestId: row.requestId,
+      createdAt: row.createdAt,
+    }));
+  }
 }
 
 export class InMemoryAdminRepository implements IAdminRepository {
   private readonly unitsMap = new Map<string, OrgUnit>();
   private readonly seatsMap = new Map<string, OfficeSeatView>();
+  private readonly tierPoliciesMap = new Map<VisibleSeatTier, TierPolicyView>();
+  private readonly seatOverridesMap = new Map<string, SeatOverrideRecord>();
+  private lcConfigState: LcConfig = {
+    id: 'default',
+    ...DEFAULT_LC_CONFIG,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
   readonly auditLogs: NewSeatAuditLogRow[] = [];
   readonly activeSessionsByEmail = new Map<string, string[]>();
 
@@ -230,6 +565,9 @@ export class InMemoryAdminRepository implements IAdminRepository {
     }
     for (const seat of seedSeats) {
       this.seatsMap.set(seat.seatCode, { ...seat, allowedOrgUnits: [...seat.allowedOrgUnits] });
+    }
+    for (const tier of VISIBLE_SEAT_TIERS) {
+      this.tierPoliciesMap.set(tier, buildDefaultTierPolicy(tier));
     }
   }
 
@@ -316,4 +654,132 @@ export class InMemoryAdminRepository implements IAdminRepository {
     this.auditLogs.push({ ...cmd.audit });
     return { ...updated, allowedOrgUnits: [...updated.allowedOrgUnits] };
   }
+
+  async updateSeatAllowedUnitsAtomic(cmd: UpdateSeatScopeAtomicCommand): Promise<OfficeSeatView> {
+    const current = this.seatsMap.get(cmd.seatCode);
+    if (!current) {
+      throw new Error(`Seat ${cmd.seatCode} not found`);
+    }
+    const updated: OfficeSeatView = {
+      ...current,
+      allowedOrgUnits: [...cmd.allowedOrgUnits],
+      updatedAt: cmd.updatedAt,
+    };
+    this.seatsMap.set(cmd.seatCode, updated);
+    this.auditLogs.push({ ...cmd.audit });
+    return { ...updated, allowedOrgUnits: [...updated.allowedOrgUnits] };
+  }
+
+  async getLcConfig(): Promise<LcConfig> {
+    return { ...this.lcConfigState };
+  }
+
+  async updateLcConfigAtomic(cmd: UpdateLcConfigAtomicCommand): Promise<LcConfig> {
+    this.lcConfigState = { ...cmd.next };
+    if (cmd.clearBookingOverrides) {
+      for (const [seatCode, record] of this.seatOverridesMap.entries()) {
+        this.seatOverridesMap.set(seatCode, {
+          ...record,
+          overrides: {
+            ...record.overrides,
+            canBookSlots: null,
+          },
+          updatedAt: cmd.next.updatedAt,
+        });
+      }
+    }
+    this.auditLogs.push({ ...cmd.audit });
+    return { ...this.lcConfigState };
+  }
+
+  async listTierPolicies(): Promise<TierPolicyView[]> {
+    return VISIBLE_SEAT_TIERS.map(
+      (tier) => ({ ...(this.tierPoliciesMap.get(tier) ?? buildDefaultTierPolicy(tier)) }),
+    );
+  }
+
+  async findTierPolicy(tier: VisibleSeatTier): Promise<TierPolicyView | null> {
+    const found = this.tierPoliciesMap.get(tier);
+    return found ? { ...found } : null;
+  }
+
+  async updateTierPolicyAtomic(cmd: UpdateTierPolicyAtomicCommand): Promise<TierPolicyView> {
+    this.tierPoliciesMap.set(cmd.tier, { ...cmd.next });
+    this.auditLogs.push({ ...cmd.audit });
+    return { ...cmd.next };
+  }
+
+  async listSeatOverrides(): Promise<SeatOverrideRecord[]> {
+    return [...this.seatOverridesMap.values()].map((entry) => ({
+      seatCode: entry.seatCode,
+      overrides: { ...entry.overrides },
+      updatedAt: entry.updatedAt,
+    }));
+  }
+
+  async findSeatOverride(seatCode: string): Promise<SeatOverrideRecord | null> {
+    const found = this.seatOverridesMap.get(seatCode);
+    return found
+      ? {
+          seatCode: found.seatCode,
+          overrides: { ...found.overrides },
+          updatedAt: found.updatedAt,
+        }
+      : null;
+  }
+
+  async upsertSeatOverrideAtomic(cmd: UpsertSeatOverrideAtomicCommand): Promise<SeatOverrideRecord> {
+    const saved: SeatOverrideRecord = {
+      seatCode: cmd.seatCode,
+      overrides: { ...emptyOverrides(), ...cmd.overrides },
+      updatedAt: cmd.updatedAt,
+    };
+    this.seatOverridesMap.set(cmd.seatCode, saved);
+    this.auditLogs.push({ ...cmd.audit });
+    return {
+      seatCode: saved.seatCode,
+      overrides: { ...saved.overrides },
+      updatedAt: saved.updatedAt,
+    };
+  }
+
+  async deleteSeatOverrideAtomic(cmd: DeleteSeatOverrideAtomicCommand): Promise<void> {
+    this.seatOverridesMap.delete(cmd.seatCode);
+    this.auditLogs.push({ ...cmd.audit });
+  }
+
+  async listGovernanceAuditLogs(query: AuditLogQuery): Promise<SeatGovernanceAuditEntry[]> {
+    const limit = query.limit ?? 50;
+    return this.auditLogs
+      .filter((row) => {
+        if (query.targetType && row.targetType !== query.targetType) return false;
+        if (query.targetId && row.targetId !== query.targetId) return false;
+        return true;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit)
+      .map((row) => ({
+        id: row.id,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        actorId: row.actorId,
+        actorRole: row.actorRole,
+        action: row.action,
+        diffJson: row.diffJson,
+        requestId: row.requestId,
+        createdAt: row.createdAt,
+      }));
+  }
+}
+
+export function extractConfigurablePatch(
+  input: Partial<Record<ConfigurableCapabilityKey, boolean | null | undefined>>,
+): Partial<Record<ConfigurableCapabilityKey, boolean | null>> {
+  const patch: Partial<Record<ConfigurableCapabilityKey, boolean | null>> = {};
+  for (const { key } of CONFIGURABLE_CAPABILITIES) {
+    if (input[key] !== undefined) {
+      patch[key] = input[key];
+    }
+  }
+  return patch;
 }
