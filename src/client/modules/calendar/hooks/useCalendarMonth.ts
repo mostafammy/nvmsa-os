@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CANONICAL_ORG_UNITS } from '@shared/constants';
-import type { ManagedSlotView, OrgUnit, PublicSlotView } from '@shared/types';
+import { CANONICAL_ORG_UNITS, DEFAULT_LC_CONFIG } from '@shared/constants';
+import type { LcConfigPublic, ManagedSlotView, OrgUnit, PublicSlotView } from '@shared/types';
 import {
   buildMonthGrid,
   formatMonthHeading,
@@ -95,6 +95,7 @@ export function useCalendarMonth() {
   }, [cacheScope, queryClient, user]);
 
   const orgUnits = query.data?.orgUnits ?? FALLBACK_ORG_UNITS;
+  const lcPolicy: LcConfigPublic = query.data?.lcPolicy ?? DEFAULT_LC_CONFIG;
 
   const orgUnitsById = useMemo(
     () => new Map(orgUnits.map((unit) => [unit.id, unit])),
@@ -117,6 +118,7 @@ export function useCalendarMonth() {
     todayCairo,
     cacheScope,
     gridCells,
+    lcPolicy,
     orgUnits,
     orgUnitsById,
     slotsByDate,

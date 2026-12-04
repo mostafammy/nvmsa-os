@@ -7,6 +7,7 @@ import type {
   CancelSlotInput,
   ConflictWinnerPayload,
   ContentType,
+  LcConfigPublic,
   ManagedSlotView,
   OrgUnit,
   OverrideSlotInput,
@@ -14,7 +15,7 @@ import type {
   SeatSessionUser,
   UpdateSlotInput,
 } from '@shared/types';
-import { formatShortDayLabel } from '@shared/utils';
+import { addDaysIsoDate, formatShortDayLabel } from '@shared/utils';
 import { ApiRequestError, createIdempotencyKey } from '../../../core/api/client';
 import { useSession } from '../../../core/auth/useSession';
 import { Badge } from '../../../ui/Badge';
@@ -179,6 +180,7 @@ interface BookingSheetProps {
   todayCairo: string;
   slot?: CalendarSlotView;
   orgUnits: OrgUnit[];
+  lcPolicy: LcConfigPublic;
   isBusy: boolean;
   onClose: () => void;
   onSelectDate: (isoDate: string) => void;
@@ -198,6 +200,7 @@ export function BookingSheet({
   todayCairo,
   slot,
   orgUnits,
+  lcPolicy,
   isBusy,
   onClose,
   onSelectDate,
@@ -217,11 +220,26 @@ export function BookingSheet({
     slot !== undefined &&
     user !== null &&
     (user.capabilities.canMutateAnySlot || slot.ownerSeatCode === user.seatCode);
-  const canOverride = slot !== undefined && Boolean(user?.capabilities.canMutateAnySlot);
+  const canOverride =
+    slot !== undefined &&
+    Boolean(user?.capabilities.canMutateAnySlot && user?.capabilities.canBookSlots);
+  const canRelocate = Boolean(lcPolicy.relocationsEnabled || user?.capabilities.canMutateAnySlot);
   const requiresSuperAdminReason = user?.tier === 'super_admin';
 
   const isPastDate = selectedDate !== null && selectedDate < todayCairo;
   const blockedPastBooking = !slot && isPastDate && !user?.capabilities.canBackfillPastDates;
+  const blockedByBookingPermission = !slot && user !== null && !user.capabilities.canBookSlots;
+  const maxAdvanceDate =
+    lcPolicy.maxAdvanceBookingDays !== null
+      ? addDaysIsoDate(todayCairo, lcPolicy.maxAdvanceBookingDays)
+      : null;
+  const blockedByAdvanceWindow =
+    !slot &&
+    user !== null &&
+    selectedDate !== null &&
+    maxAdvanceDate !== null &&
+    !user.capabilities.canMutateAnySlot &&
+    selectedDate > maxAdvanceDate;
 
   const [title, setTitle] = useState('');
   const [orgUnitId, setOrgUnitId] = useState('EB');
@@ -561,6 +579,28 @@ export function BookingSheet({
               Non-privileged seats cannot create new bookings on past Cairo dates ({selectedDate}).
             </p>
           </div>
+        ) : blockedByBookingPermission ? (
+          <div className="flex flex-col items-center space-y-2.5 py-4 text-center">
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/15 text-amber-300">
+              <Lock className="h-5 w-5" />
+            </div>
+            <p className="text-[16px] font-medium text-ink">Booking Restricted</p>
+            <p className="max-w-sm text-[14px] leading-relaxed text-muted">
+              {lcPolicy.bookingFreezeNotice ??
+                'Spot booking is currently restricted to Executive Board members.'}
+            </p>
+          </div>
+        ) : blockedByAdvanceWindow ? (
+          <div className="flex flex-col items-center space-y-2.5 py-4 text-center">
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-elevated text-ink-soft">
+              <Lock className="h-5 w-5" />
+            </div>
+            <p className="text-[16px] font-medium text-ink">Advance Booking Limit</p>
+            <p className="max-w-sm text-[14px] leading-relaxed text-muted">
+              Bookings are currently limited to {lcPolicy.maxAdvanceBookingDays} days ahead in
+              Cairo time (up to {maxAdvanceDate}).
+            </p>
+          </div>
         ) : showOverrideForm && slot && canOverride ? (
           <form onSubmit={handleOverrideSubmit} className="space-y-4">
             <div className="rounded-2xl border border-amber-400/35 bg-amber-500/15 p-3.5 text-[13px] leading-relaxed text-amber-100">
@@ -867,7 +907,8 @@ export function BookingSheet({
                     <Button
                       variant="secondary"
                       size="sm"
-                      disabled={isBusy}
+                      disabled={isBusy || !canRelocate}
+                      title={!canRelocate ? 'Relocations are currently paused by LC administration' : undefined}
                       onClick={() => setShowRelocateForm(true)}
                     >
                       Move to Queue

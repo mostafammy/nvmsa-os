@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useSession } from '../core/auth/useSession';
 import { Button } from '../ui/Button';
 import { MobileShell } from './layout/MobileShell';
-import { OS_MODULES } from './modules.registry';
+import { canAccessModule, OS_MODULES, type OsModuleDefinition } from './modules.registry';
 
 interface ModuleErrorBoundaryState {
   error: Error | null;
@@ -63,20 +63,21 @@ class ModuleErrorBoundary extends Component<
 }
 
 function ModuleGuard({
-  requiredCapability,
+  module,
   children,
 }: {
-  requiredCapability?: keyof NonNullable<ReturnType<typeof useSession>['user']>['capabilities'];
+  module: OsModuleDefinition;
   children: ReactNode;
 }) {
   const { user, isLoading } = useSession();
-  if (!requiredCapability) {
+  const required = module.requiredAnyCapabilities;
+  if (!required || required.length === 0) {
     return <>{children}</>;
   }
   if (isLoading) {
     return <ModuleSkeleton label="Verifying seat authorization..." />;
   }
-  if (!user || !user.capabilities[requiredCapability]) {
+  if (!canAccessModule(user, module)) {
     return <Navigate to="/calendar" replace />;
   }
   return <>{children}</>;
@@ -95,7 +96,7 @@ export function AppRouter() {
                 key={mod.id}
                 path={mod.route}
                 element={
-                  <ModuleGuard requiredCapability={mod.requiredCapability}>
+                  <ModuleGuard module={mod}>
                     <ModuleErrorBoundary moduleName={mod.name}>
                       <Suspense fallback={<ModuleSkeleton label={`Loading ${mod.name}...`} />}>
                         <LazyComponent />

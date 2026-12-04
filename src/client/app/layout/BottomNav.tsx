@@ -1,13 +1,11 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { useSession } from '../../core/auth/useSession';
-import { OS_MODULES } from '../modules.registry';
+import { getVisibleModules } from '../modules.registry';
 
 export function BottomNav() {
   const { user } = useSession();
   const { pathname } = useLocation();
-  const visibleModules = OS_MODULES.filter(
-    (mod) => !mod.requiredCapability || Boolean(user?.capabilities[mod.requiredCapability]),
-  );
+  const visibleModules = getVisibleModules(user);
 
   if (visibleModules.length <= 1) {
     return null;

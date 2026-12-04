@@ -10,6 +10,7 @@ interface DayCellProps {
   orgUnit?: OrgUnit;
   isToday: boolean;
   isPast: boolean;
+  maxAdvanceDate: string | null;
   isFilteredOut: boolean;
   isPlacementMode: boolean;
   viewer: SeatSessionUser | null;
@@ -24,6 +25,7 @@ export function DayCell({
   orgUnit,
   isToday,
   isPast,
+  maxAdvanceDate,
   isFilteredOut,
   isPlacementMode,
   viewer,
@@ -36,9 +38,15 @@ export function DayCell({
     Boolean(slot && viewer) &&
     (viewer?.capabilities.canMutateAnySlot || slot?.ownerSeatCode === viewer?.seatCode);
 
+  const withinAdvanceWindow =
+    !maxAdvanceDate ||
+    cell.isoDate <= maxAdvanceDate ||
+    Boolean(viewer?.capabilities.canMutateAnySlot);
+
   const canPlaceHere =
     isPlacementMode &&
     !slot &&
+    withinAdvanceWindow &&
     (!isPast || Boolean(viewer?.capabilities.canBackfillPastDates));
 
   const blockedInPlacement = isPlacementMode && (!canPlaceHere || Boolean(slot));
@@ -124,6 +132,8 @@ export function DayCell({
           )
         ) : (
           viewer &&
+          viewer.capabilities.canBookSlots &&
+          withinAdvanceWindow &&
           (!isPast || viewer.capabilities.canBackfillPastDates) && (
             <Plus
               className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 group-hover:text-brand-text"

@@ -1,8 +1,8 @@
 import { useRef, useState, type TouchEvent as ReactTouchEvent } from 'react';
 import { AnimatePresence, LazyMotion, MotionConfig, m } from 'motion/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { OrgUnit, SeatSessionUser } from '@shared/types';
-import type { CalendarGridCell } from '@shared/utils';
+import type { LcConfigPublic, OrgUnit, SeatSessionUser } from '@shared/types';
+import { addDaysIsoDate, type CalendarGridCell } from '@shared/utils';
 import { MOTION_SPRINGS } from '../../../core/motion/tokens';
 import { Button } from '../../../ui/Button';
 import type { CalendarSlotView } from '../hooks/useCalendarMonth';
@@ -22,6 +22,7 @@ interface CalendarGridProps {
   orgUnitsById: Map<string, OrgUnit>;
   activeFilterUnit: string | 'ALL';
   isPlacementMode: boolean;
+  lcPolicy: LcConfigPublic;
   viewer: SeatSessionUser | null;
   isFetching: boolean;
   onPrevMonth: () => void;
@@ -52,6 +53,7 @@ export function CalendarGrid({
   orgUnitsById,
   activeFilterUnit,
   isPlacementMode,
+  lcPolicy,
   viewer,
   isFetching,
   onPrevMonth,
@@ -75,6 +77,10 @@ export function CalendarGrid({
   const monthName = splitAt > 0 ? monthHeading.slice(0, splitAt) : monthHeading;
   const monthYear = splitAt > 0 ? monthHeading.slice(splitAt + 1) : '';
   const showingCurrentMonth = monthKey === todayCairo.slice(0, 7);
+  const maxAdvanceDate =
+    lcPolicy.maxAdvanceBookingDays !== null
+      ? addDaysIsoDate(todayCairo, lcPolicy.maxAdvanceBookingDays)
+      : null;
 
   const handleTouchStart = (event: ReactTouchEvent<HTMLElement>) => {
     const touch = event.touches[0];
@@ -213,6 +219,7 @@ export function CalendarGrid({
                       orgUnit={orgUnit}
                       isToday={cell.isoDate === todayCairo}
                       isPast={cell.isoDate < todayCairo}
+                      maxAdvanceDate={maxAdvanceDate}
                       isFilteredOut={isFilteredOut}
                       isPlacementMode={isPlacementMode}
                       viewer={viewer}

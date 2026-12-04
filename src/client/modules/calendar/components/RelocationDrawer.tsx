@@ -11,6 +11,7 @@ interface RelocationDrawerProps {
   open: boolean;
   items: ManagedSlotView[];
   orgUnitsById: Map<string, OrgUnit>;
+  relocationsEnabled: boolean;
   isBusy: boolean;
   onClose: () => void;
   onStartPlacement: (slot: ManagedSlotView) => void;
@@ -25,6 +26,7 @@ export function RelocationDrawer({
   open,
   items,
   orgUnitsById,
+  relocationsEnabled,
   isBusy,
   onClose,
   onStartPlacement,
@@ -56,6 +58,7 @@ export function RelocationDrawer({
             const canManage =
               user !== null &&
               (user.capabilities.canMutateAnySlot || user.seatCode === item.ownerSeatCode);
+            const canPlace = relocationsEnabled || Boolean(user?.capabilities.canMutateAnySlot);
 
             return (
               <li
@@ -93,7 +96,8 @@ export function RelocationDrawer({
                     <Button
                       size="sm"
                       className="flex-1"
-                      disabled={isBusy}
+                      disabled={isBusy || !canPlace}
+                      title={!canPlace ? 'Relocations are currently paused by LC administration' : undefined}
                       onClick={() => onStartPlacement(item)}
                     >
                       <CalendarPlus className="h-4 w-4" />

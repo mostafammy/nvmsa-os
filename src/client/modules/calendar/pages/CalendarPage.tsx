@@ -171,6 +171,7 @@ export function CalendarPage() {
     todayCairo,
     cacheScope,
     gridCells,
+    lcPolicy,
     orgUnits,
     orgUnitsById,
     slotsByDate,
@@ -470,6 +471,19 @@ export function CalendarPage() {
           })}
         </div>
 
+        {!lcPolicy.officerBookingEnabled && (
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/15 px-4 py-3 text-[13px] text-amber-100"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <p className="leading-relaxed">
+              {lcPolicy.bookingFreezeNotice ??
+                'Officer calendar booking is currently paused — only Executive Board members can create new bookings.'}
+            </p>
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -489,6 +503,7 @@ export function CalendarPage() {
             orgUnitsById={orgUnitsById}
             activeFilterUnit={unitFilter}
             isPlacementMode={isPlacementMode}
+            lcPolicy={lcPolicy}
             viewer={user}
             isFetching={isFetching}
             onPrevMonth={goToPrevMonth}
@@ -725,6 +740,7 @@ export function CalendarPage() {
         todayCairo={todayCairo}
         slot={selectedSlot}
         orgUnits={orgUnits}
+        lcPolicy={lcPolicy}
         isBusy={isBusy}
         onClose={() => setUiState({ kind: 'idle' })}
         onSelectDate={(nextDate) => {
@@ -752,6 +768,7 @@ export function CalendarPage() {
         open={uiState.kind === 'relocationQueueOpen'}
         items={relocationQueue}
         orgUnitsById={orgUnitsById}
+        relocationsEnabled={lcPolicy.relocationsEnabled}
         isBusy={isBusy}
         onClose={() => setUiState({ kind: 'idle' })}
         onStartPlacement={(slot) => {

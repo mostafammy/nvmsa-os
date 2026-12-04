@@ -3,7 +3,7 @@ import { NavLink } from 'react-router-dom';
 import { LogIn, UserCheck } from 'lucide-react';
 import { useSession } from '../../core/auth/useSession';
 import { Button } from '../../ui/Button';
-import { OS_MODULES } from '../modules.registry';
+import { getVisibleModules } from '../modules.registry';
 
 const LazySignInSheet = lazy(() =>
   import('../../core/auth/SignInSheet').then((mod) => ({ default: mod.SignInSheet })),
@@ -35,9 +35,7 @@ export function SafeAreaHeader({ title, subtitle }: SafeAreaHeaderProps) {
     return () => window.clearInterval(id);
   }, []);
 
-  const visibleModules = OS_MODULES.filter(
-    (mod) => !mod.requiredCapability || Boolean(user?.capabilities[mod.requiredCapability]),
-  );
+  const visibleModules = getVisibleModules(user);
 
   const badgeText =
     user?.tier === 'super_admin' ? 'System' : user?.seatCode ?? '';

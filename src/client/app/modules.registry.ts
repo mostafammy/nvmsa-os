@@ -1,6 +1,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { CalendarDays, ShieldCheck, type LucideIcon } from 'lucide-react';
 import type { SeatCapabilities } from '@shared/constants';
+import type { SeatSessionUser } from '@shared/types';
 
 export interface OsModuleDefinition {
   id: string;
@@ -9,7 +10,7 @@ export interface OsModuleDefinition {
   route: string;
   icon: LucideIcon;
   description: string;
-  requiredCapability?: keyof SeatCapabilities;
+  requiredAnyCapabilities?: readonly (keyof SeatCapabilities)[];
   component: LazyExoticComponent<ComponentType>;
 }
 
@@ -23,7 +24,7 @@ const LazyAdminPage = lazy(() =>
 
 /**
  * Central OS module registry (Open/Closed Principle).
- * v1.0 mounts Module 1 (Content Calendar) plus capability-gated /admin seat governance.
+ * v1.0 mounts Module 1 (Content Calendar) plus capability-gated /admin LC governance.
  */
 export const OS_MODULES: readonly OsModuleDefinition[] = [
   {
@@ -37,12 +38,30 @@ export const OS_MODULES: readonly OsModuleDefinition[] = [
   },
   {
     id: 'admin',
-    name: 'Seat & Unit Governance',
+    name: 'LC Governance & Config',
     shortLabel: 'Admin',
     route: '/admin',
     icon: ShieldCheck,
-    description: 'Assign the 13 official seats and manage committees.',
-    requiredCapability: 'canManageSeats',
+    description: 'Manage LC permissions, seats, and organization units.',
+    requiredAnyCapabilities: ['canManageConfig', 'canManageSeats', 'canManageOrgUnits'],
     component: LazyAdminPage,
   },
 ];
+
+export function canAccessModule(
+  user: SeatSessionUser | null,
+  mod: Pick<OsModuleDefinition, 'requiredAnyCapabilities'>,
+): boolean {
+  const required = mod.requiredAnyCapabilities;
+  if (!required || required.length === 0) {
+    return true;
+  }
+  if (!user) {
+    return false;
+  }
+  return required.some((cap) => Boolean(user.capabilities[cap]));
+}
+
+export function getVisibleModules(user: SeatSessionUser | null): readonly OsModuleDefinition[] {
+  return OS_MODULES.filter((mod) => canAccessModule(user, mod));
+}
