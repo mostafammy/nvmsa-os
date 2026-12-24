@@ -1,0 +1,12 @@
+$ node scripts/check-bundle-budget.mjs
+CHUNK Badge-CQUA6j-k.js: 1.34 kB gzip
+CHUNK BottomSheet-Bz40gSca.js: 16.22 kB gzip
+CHUNK SignInSheet-XxBWGeOi.js: 2.23 kB gzip
+CHUNK admin-l2yttNqg.js: 3.55 kB gzip
+CHUNK calendar-BWA9lvUz.js: 15.55 kB gzip
+CHUNK domAnimation-mn1XO_qP.js: 19.76 kB gzip
+CSS   index-CxRro2dB.css: 10.66 kB gzip
+ENTRY index-D1G0BZ4O.js: 98.24 kB gzip
+CHUNK is-html-element-7ctqunNs.js: 0.13 kB gzip
+CHUNK useMutation-C3gv5zqV.js: 4.00 kB gzip
+Bundle budget check passed.

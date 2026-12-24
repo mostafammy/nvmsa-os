@@ -1,0 +1,98 @@
+{
+  "390": {
+    "viewport": "390x844",
+    "domNodes": 432,
+    "fontFamilies": [
+      "Chivo Variable",
+      "Chivo Mono"
+    ],
+    "fontSizeCount": 6,
+    "fontSizes": [
+      "12px",
+      "13px",
+      "14px",
+      "15px",
+      "17px",
+      "30px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "700"
+    ],
+    "textColorCount": 5,
+    "textUnder12px": 0,
+    "textElements": 74,
+    "lowContrast": 0,
+    "lowContrastSamples": [],
+    "tapTargets": 60,
+    "tapTargetsUnder44": 0,
+    "tapTargetsUnder44Samples": [],
+    "radiusValues": 5,
+    "shadowValues": 10,
+    "elementsWithMotion": 127,
+    "horizontalOverflow": false,
+    "pageHeight": 1113,
+    "dayCellSize": "45x72",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "17px",
+      "family": "\"Chivo Variable\""
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "30px",
+      "family": "\"Chivo Variable\""
+    },
+    "bodyBg": "rgb(7, 11, 13)"
+  },
+  "1440": {
+    "viewport": "1440x900",
+    "domNodes": 432,
+    "fontFamilies": [
+      "Chivo Variable",
+      "Chivo Mono"
+    ],
+    "fontSizeCount": 8,
+    "fontSizes": [
+      "12px",
+      "13px",
+      "14px",
+      "15px",
+      "16px",
+      "17px",
+      "18px",
+      "40px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "700"
+    ],
+    "textColorCount": 5,
+    "textUnder12px": 0,
+    "textElements": 114,
+    "lowContrast": 0,
+    "lowContrastSamples": [],
+    "tapTargets": 74,
+    "tapTargetsUnder44": 0,
+    "tapTargetsUnder44Samples": [],
+    "radiusValues": 5,
+    "shadowValues": 11,
+    "elementsWithMotion": 127,
+    "horizontalOverflow": false,
+    "pageHeight": 1099,
+    "dayCellSize": "101x96",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "17px",
+      "family": "\"Chivo Variable\""
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "40px",
+      "family": "\"Chivo Variable\""
+    },
+    "bodyBg": "rgb(7, 11, 13)"
+  }
+}

@@ -1,0 +1,33 @@
+$ vitest run
+
+ RUN  v3.2.7 /Users/mac/Documents/NVMSA OS
+
+ ✓ src/shared/utils/date.test.ts (4 tests) 7ms
+ ✓ src/server/modules/calendar/calendar.contract.test.ts (3 tests) 12ms
+ ✓ src/server/modules/admin/admin.service.test.ts (4 tests) 15ms
+ ✓ src/server/modules/calendar/calendar.service.test.ts (6 tests) 11ms
+stdout | src/server/modules/calendar/calendar.routes.test.ts > HTTP & Security Boundaries (app.request) > verifies D1 readiness on /api/v1/health and emits full UUID X-Request-Id + CSP headers
+{"requestId":"a8f719bb-3c33-4b04-82ec-fd11056b3677","cfRay":null,"method":"GET","path":"/api/v1/health","status":200,"durationMs":2,"authOutcome":"public","seatCode":null,"outcome":null,"orgUnitId":null,"d1RowsRead":null,"d1DurationMs":null}
+
+stdout | src/server/modules/calendar/calendar.routes.test.ts > HTTP & Security Boundaries (app.request) > verifies D1 readiness on /api/v1/health and emits full UUID X-Request-Id + CSP headers
+{"requestId":"38dfee22-926b-4e39-a83d-2a08fd691fed","cfRay":null,"method":"GET","path":"/api/v1/health","status":503,"durationMs":0,"authOutcome":"public","seatCode":null,"outcome":null,"orgUnitId":null,"d1RowsRead":null,"d1DurationMs":null}
+
+stdout | src/server/modules/calendar/calendar.routes.test.ts > HTTP & Security Boundaries (app.request) > ignores any x-dev-role impersonation headers and returns user=null without session cookie
+{"requestId":"17581406-2102-469b-aab1-b08217ed3448","cfRay":null,"method":"GET","path":"/api/v1/me","status":200,"durationMs":0,"authOutcome":"public","seatCode":null,"outcome":null,"orgUnitId":null,"d1RowsRead":null,"d1DurationMs":null}
+
+stdout | src/server/modules/calendar/calendar.routes.test.ts > HTTP & Security Boundaries (app.request) > returns 401 on unauthenticated protected calendar and admin endpoints
+{"requestId":"c82c01e5-8f00-4dc5-89c9-568ff9627f45","cfRay":null,"method":"POST","path":"/api/v1/calendar/slots","status":401,"durationMs":0,"authOutcome":"public","seatCode":null,"outcome":null,"orgUnitId":null,"d1RowsRead":null,"d1DurationMs":null}
+
+stdout | src/server/modules/calendar/calendar.routes.test.ts > HTTP & Security Boundaries (app.request) > returns 401 on unauthenticated protected calendar and admin endpoints
+{"requestId":"aeda4f42-cf97-4b52-9b03-c3f0f59f8f98","cfRay":null,"method":"GET","path":"/api/v1/admin/seats","status":401,"durationMs":0,"authOutcome":"public","seatCode":null,"outcome":null,"orgUnitId":null,"d1RowsRead":null,"d1DurationMs":null}
+
+stdout | src/server/modules/calendar/calendar.routes.test.ts > HTTP & Security Boundaries (app.request) > fails closed cleanly with 400/401 when no valid session exists even on malformed query
+{"requestId":"bb5c221d-05e3-4d08-a11a-17fc7378f522","cfRay":null,"method":"GET","path":"/api/v1/calendar/month","status":400,"durationMs":1,"authOutcome":"public","seatCode":null,"outcome":null,"orgUnitId":null,"d1RowsRead":null,"d1DurationMs":null}
+
+ ✓ src/server/modules/calendar/calendar.routes.test.ts (5 tests) 11ms
+
+ Test Files  5 passed (5)
+      Tests  22 passed (22)
+   Start at  22:38:23
+   Duration  1.28s (transform 336ms, setup 0ms, collect 2.67s, tests 56ms, environment 1ms, prepare 918ms)
+

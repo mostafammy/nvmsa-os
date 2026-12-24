@@ -1,0 +1,809 @@
+{
+  "base": "http://127.0.0.1:4173",
+  "routes": {
+    "/": {
+      "320": {
+        "lang": "en",
+        "dir": "ltr",
+        "innerWidth": 357,
+        "scrollWidth": 357,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "390": {
+        "lang": "en",
+        "dir": "ltr",
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "768": {
+        "lang": "en",
+        "dir": "ltr",
+        "innerWidth": 768,
+        "scrollWidth": 768,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "1024": {
+        "lang": "en",
+        "dir": "ltr",
+        "innerWidth": 1024,
+        "scrollWidth": 1024,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "1440": {
+        "lang": "en",
+        "dir": "ltr",
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 11,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "text-link",
+            "text": "lpoo.nvmsa@gmail.com",
+            "height": 26,
+            "width": 181
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "WhatsApp",
+            "height": 42,
+            "width": 106
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "Email",
+            "height": 42,
+            "width": 76
+          }
+        ]
+      },
+      "images": [
+        {
+          "src": "/brand/nvmsa-emblem.png",
+          "complete": true,
+          "naturalWidth": 256,
+          "naturalHeight": 256
+        },
+        {
+          "src": "/landing/img/photo-f56499953-960.jpg",
+          "complete": true,
+          "naturalWidth": 633,
+          "naturalHeight": 422
+        },
+        {
+          "src": "/landing/img/photo-f5411325-960.jpg",
+          "complete": true,
+          "naturalWidth": 633,
+          "naturalHeight": 475
+        },
+        {
+          "src": "/landing/img/photo-f5447754-960.jpg",
+          "complete": true,
+          "naturalWidth": 460,
+          "naturalHeight": 345
+        },
+        {
+          "src": "/landing/img/photo-f134249116-500.jpg",
+          "complete": true,
+          "naturalWidth": 500,
+          "naturalHeight": 889
+        },
+        {
+          "src": "/brand/nvmsa-horizontal.png",
+          "complete": true,
+          "naturalWidth": 720,
+          "naturalHeight": 262
+        }
+      ]
+    },
+    "/ar/": {
+      "320": {
+        "lang": "ar",
+        "dir": "rtl",
+        "innerWidth": 320,
+        "scrollWidth": 320,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "390": {
+        "lang": "ar",
+        "dir": "rtl",
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "768": {
+        "lang": "ar",
+        "dir": "rtl",
+        "innerWidth": 768,
+        "scrollWidth": 768,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "1024": {
+        "lang": "ar",
+        "dir": "rtl",
+        "innerWidth": 1024,
+        "scrollWidth": 1024,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 21,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          }
+        ]
+      },
+      "1440": {
+        "lang": "ar",
+        "dir": "rtl",
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "overflowX": 0,
+        "contrastFailureCount": 0,
+        "contrastFailures": [],
+        "smallTargetCount": 11,
+        "smallTargets": [
+          {
+            "tag": "a",
+            "cls": "text-link",
+            "text": "lpoo.nvmsa@gmail.com",
+            "height": 28,
+            "width": 188
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          },
+          {
+            "tag": "button",
+            "cls": "btn-chip btn-chip--icon",
+            "text": "",
+            "height": 42,
+            "width": 42
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip btn-chip--wa",
+            "text": "واتساب",
+            "height": 42,
+            "width": 86
+          },
+          {
+            "tag": "a",
+            "cls": "btn-chip",
+            "text": "بريد إلكتروني",
+            "height": 42,
+            "width": 118
+          }
+        ]
+      },
+      "images": [
+        {
+          "src": "/brand/nvmsa-emblem.png",
+          "complete": true,
+          "naturalWidth": 256,
+          "naturalHeight": 256
+        },
+        {
+          "src": "/landing/img/photo-f56499953-960.jpg",
+          "complete": true,
+          "naturalWidth": 633,
+          "naturalHeight": 422
+        },
+        {
+          "src": "/landing/img/photo-f5411325-960.jpg",
+          "complete": true,
+          "naturalWidth": 633,
+          "naturalHeight": 475
+        },
+        {
+          "src": "/landing/img/photo-f5447754-960.jpg",
+          "complete": true,
+          "naturalWidth": 460,
+          "naturalHeight": 345
+        },
+        {
+          "src": "/landing/img/photo-f134249116-500.jpg",
+          "complete": true,
+          "naturalWidth": 500,
+          "naturalHeight": 889
+        },
+        {
+          "src": "/brand/nvmsa-horizontal.png",
+          "complete": true,
+          "naturalWidth": 720,
+          "naturalHeight": 262
+        }
+      ]
+    },
+    "/nvmsaOs/calendar": {
+      "390": {
+        "overflowX": 0,
+        "hasRootContent": true,
+        "hasHomeLink": true
+      },
+      "1440": {
+        "overflowX": 0,
+        "hasRootContent": true,
+        "hasHomeLink": true
+      }
+    }
+  },
+  "interactions": {
+    "teamFilter": {
+      "scHidden": true,
+      "ebVisible": true,
+      "sampleOpen": true
+    },
+    "impactLens": {
+      "scomeActivities": "13",
+      "scomeOnline": "60,000+"
+    },
+    "committees": {
+      "pnsdVisible": true,
+      "scophHidden": true
+    },
+    "history": {
+      "pastVisible": true
+    },
+    "copyToast": {
+      "shown": true,
+      "text": "Copied to clipboard: president.nvmsa@gmail.com"
+    },
+    "reducedMotionHeroOpacity": "1",
+    "mobileDrawer": {
+      "opened": true,
+      "closed": true
+    }
+  },
+  "consoleErrors": [],
+  "redirects": {
+    "calendarStatus": 301,
+    "calendarLocation": "http://127.0.0.1:4173/nvmsaOs/calendar?ym=2026-12"
+  }
+}

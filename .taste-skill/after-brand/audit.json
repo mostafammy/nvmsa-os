@@ -1,0 +1,102 @@
+{
+  "390": {
+    "viewport": "390x844",
+    "domNodes": 435,
+    "fontFamilies": [
+      "Chivo Variable",
+      "Chivo Mono"
+    ],
+    "fontSizeCount": 5,
+    "fontSizes": [
+      "12px",
+      "13px",
+      "15px",
+      "17px",
+      "30px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "600"
+    ],
+    "textColorCount": 5,
+    "textUnder12px": 0,
+    "textElements": 73,
+    "lowContrast": 0,
+    "lowContrastSamples": [],
+    "tapTargets": 60,
+    "tapTargetsUnder44": 0,
+    "tapTargetsUnder44Samples": [],
+    "radiusValues": 5,
+    "shadowValues": 10,
+    "elementsWithMotion": 127,
+    "horizontalOverflow": false,
+    "pageHeight": 1113,
+    "dayCellSize": "45x72",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "17px",
+      "family": "\"Chivo Variable\""
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "30px",
+      "family": "\"Chivo Variable\""
+    },
+    "bodyBg": "rgb(10, 8, 6)"
+  },
+  "1440": {
+    "viewport": "1440x900",
+    "domNodes": 435,
+    "fontFamilies": [
+      "Chivo Variable",
+      "Chivo Mono"
+    ],
+    "fontSizeCount": 8,
+    "fontSizes": [
+      "12px",
+      "13px",
+      "14px",
+      "15px",
+      "16px",
+      "17px",
+      "18px",
+      "40px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "600"
+    ],
+    "textColorCount": 5,
+    "textUnder12px": 0,
+    "textElements": 113,
+    "lowContrast": 1,
+    "lowContrastSamples": [
+      {
+        "text": "Grid",
+        "ratio": 1.02
+      }
+    ],
+    "tapTargets": 74,
+    "tapTargetsUnder44": 0,
+    "tapTargetsUnder44Samples": [],
+    "radiusValues": 5,
+    "shadowValues": 12,
+    "elementsWithMotion": 127,
+    "horizontalOverflow": false,
+    "pageHeight": 1116,
+    "dayCellSize": "101x96",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "17px",
+      "family": "\"Chivo Variable\""
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "40px",
+      "family": "\"Chivo Variable\""
+    },
+    "bodyBg": "rgb(10, 8, 6)"
+  }
+}

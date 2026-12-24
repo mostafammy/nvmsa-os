@@ -1,0 +1,90 @@
+{
+  "steps": [
+    {
+      "name": "route / redirects to /calendar",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "unknown route redirects to /calendar",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "/admin without a seat redirects to /calendar",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Next month button",
+      "pass": true,
+      "detail": "November 2026 -> December 2026 "
+    },
+    {
+      "name": "Previous month button",
+      "pass": true,
+      "detail": "-> November 2026 "
+    },
+    {
+      "name": "Today button returns to current month",
+      "pass": true,
+      "detail": "-> November 2026 "
+    },
+    {
+      "name": "Swipe left changes month",
+      "pass": true,
+      "detail": "November 2026 -> December 2026"
+    },
+    {
+      "name": "Agenda view toggle",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Grid view toggle",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Unit filter chips (All + each unit)",
+      "pass": true,
+      "detail": "ALL* EB* SCOME* SCOPE* SCOPH* SCORA* SCORE* SCORP* CBSDD* PNSDD* PSDD* RSDD*"
+    },
+    {
+      "name": "Tap an open day opens the booking sheet",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Escape closes the sheet",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Keyboard arrows move focus across day cells",
+      "pass": true,
+      "detail": "2026-11-01 -> 2026-11-02"
+    },
+    {
+      "name": "Header Sign In opens the Google sheet",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Close panel button closes the sheet",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Backdrop tap closes the sheet",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Continue with Google starts the OAuth request",
+      "pass": true,
+      "detail": "http://localhost:5173/api/auth/sign-in/social"
+    }
+  ],
+  "consoleErrors": []
+}

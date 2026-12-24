@@ -1,0 +1,95 @@
+{
+  "390": {
+    "viewport": "390x844",
+    "domNodes": 294,
+    "fontFamilies": [
+      "Chivo Variable",
+      "Chivo Mono"
+    ],
+    "fontSizeCount": 6,
+    "fontSizes": [
+      "13px",
+      "14px",
+      "15px",
+      "17px",
+      "22px",
+      "30px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "700"
+    ],
+    "textColorCount": 5,
+    "textUnder12px": 0,
+    "textElements": 71,
+    "lowContrast": 0,
+    "lowContrastSamples": [],
+    "tapTargets": 59,
+    "tapTargetsUnder44": 0,
+    "tapTargetsUnder44Samples": [],
+    "radiusValues": 4,
+    "shadowValues": 4,
+    "elementsWithMotion": 62,
+    "horizontalOverflow": false,
+    "pageHeight": 1008,
+    "dayCellSize": "44x72",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "17px",
+      "family": "\"Chivo Variable\""
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "30px",
+      "family": "\"Chivo Variable\""
+    },
+    "bodyBg": "rgb(246, 245, 241)"
+  },
+  "1440": {
+    "viewport": "1440x900",
+    "domNodes": 294,
+    "fontFamilies": [
+      "Chivo Variable",
+      "Chivo Mono"
+    ],
+    "fontSizeCount": 5,
+    "fontSizes": [
+      "13px",
+      "14px",
+      "17px",
+      "22px",
+      "40px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "700"
+    ],
+    "textColorCount": 5,
+    "textUnder12px": 0,
+    "textElements": 73,
+    "lowContrast": 0,
+    "lowContrastSamples": [],
+    "tapTargets": 59,
+    "tapTargetsUnder44": 0,
+    "tapTargetsUnder44Samples": [],
+    "radiusValues": 4,
+    "shadowValues": 4,
+    "elementsWithMotion": 104,
+    "horizontalOverflow": false,
+    "pageHeight": 1153,
+    "dayCellSize": "90x96",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "17px",
+      "family": "\"Chivo Variable\""
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "40px",
+      "family": "\"Chivo Variable\""
+    },
+    "bodyBg": "rgb(246, 245, 241)"
+  }
+}

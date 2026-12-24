@@ -1,0 +1,139 @@
+click-through: 17/17 passed
+PASS  route / redirects to /calendar  
+PASS  unknown route redirects to /calendar  
+PASS  /admin without a seat redirects to /calendar  
+PASS  Next month button  November 2026 -> December 2026 
+PASS  Previous month button  -> November 2026 
+PASS  Today button returns to current month  -> November 2026 
+PASS  Swipe left changes month  November 2026 -> December 2026
+PASS  Agenda view toggle  
+PASS  Grid view toggle  
+PASS  Unit filter chips (All + each unit)  All EB SCOME SCOPE SCOPH SCORA SCORE SCORP CBSDD PNSDD PSDD RSDD
+PASS  Tap an open day opens the booking sheet  
+PASS  Escape closes the sheet  
+PASS  Keyboard arrows move focus across day cells  2026-11-01 -> 2026-11-02
+PASS  Header Sign In opens the Google sheet  
+PASS  Close panel button closes the sheet  
+PASS  Backdrop tap closes the sheet  
+PASS  Continue with Google starts the OAuth request  http://localhost:5173/api/auth/sign-in/social
+{
+ "390": {
+  "viewport": "390x844",
+  "domNodes": 270,
+  "fontFamilies": [
+   "-apple-system"
+  ],
+  "fontSizeCount": 5,
+  "fontSizes": [
+   "10px",
+   "11px",
+   "12px",
+   "14px",
+   "16px"
+  ],
+  "fontWeights": [
+   "400",
+   "500",
+   "600",
+   "700",
+   "800"
+  ],
+  "textColorCount": 6,
+  "textUnder12px": 51,
+  "textElements": 112,
+  "lowContrast": 0,
+  "lowContrastSamples": [],
+  "tapTargets": 60,
+  "tapTargetsUnder44": 17,
+  "tapTargetsUnder44Samples": [
+   "Month grid view 30x22",
+   "Agenda list view 30x22",
+   "All 41x26",
+   "EB 42x26",
+   "SCOME 70x26",
+   "SCOPE 67x26",
+   "SCOPH 69x26",
+   "SCORA 69x26",
+   "SCORE 68x26",
+   "SCORP 68x26",
+   "CBSDD 69x26",
+   "PNSDD 69x26"
+  ],
+  "radiusValues": 5,
+  "shadowValues": 3,
+  "elementsWithMotion": 58,
+  "horizontalOverflow": false,
+  "pageHeight": 870,
+  "dayCellSize": "45x78",
+  "h1": {
+   "text": "Content Calendar",
+   "size": "16px",
+   "family": "-apple-system"
+  },
+  "monthHeading": {
+   "text": "November 2026",
+   "size": "14px",
+   "family": "-apple-system"
+  },
+  "bodyBg": "oklch(0.984 0.003 247.858)"
+ },
+ "1440": {
+  "viewport": "1440x900",
+  "domNodes": 270,
+  "fontFamilies": [
+   "-apple-system"
+  ],
+  "fontSizeCount": 4,
+  "fontSizes": [
+   "10px",
+   "11px",
+   "12px",
+   "16px"
+  ],
+  "fontWeights": [
+   "400",
+   "500",
+   "600",
+   "700",
+   "800"
+  ],
+  "textColorCount": 7,
+  "textUnder12px": 51,
+  "textElements": 114,
+  "lowContrast": 0,
+  "lowContrastSamples": [],
+  "tapTargets": 60,
+  "tapTargetsUnder44": 18,
+  "tapTargetsUnder44Samples": [
+   "Sign In 85x28",
+   "Month grid view 59x24",
+   "Agenda list view 79x24",
+   "All 41x26",
+   "EB 42x26",
+   "SCOME 70x26",
+   "SCOPE 67x26",
+   "SCOPH 69x26",
+   "SCORA 69x26",
+   "SCORE 68x26",
+   "SCORP 68x26",
+   "CBSDD 69x26"
+  ],
+  "radiusValues": 5,
+  "shadowValues": 3,
+  "elementsWithMotion": 58,
+  "horizontalOverflow": false,
+  "pageHeight": 962,
+  "dayCellSize": "95x90",
+  "h1": {
+   "text": "Content Calendar",
+   "size": "16px",
+   "family": "-apple-system"
+  },
+  "monthHeading": {
+   "text": "November 2026",
+   "size": "16px",
+   "family": "-apple-system"
+  },
+  "bodyBg": "oklch(0.984 0.003 247.858)"
+ }
+}

@@ -1,0 +1,60 @@
+$ vite build
+vite v6.4.6 building SSR bundle for production...
+transforming...
+node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+✓ 818 modules transformed.
+rendering chunks...
+Using secrets defined in .dev.vars
+dist/nvmsa_os/.dev.vars                                           0.38 kB
+dist/nvmsa_os/wrangler.json                                       1.62 kB
+dist/nvmsa_os/index.js                                            0.18 kB │ map:     0.09 kB
+dist/nvmsa_os/assets/bun-sqlite-dialect-C1xgdqho-qClEWPik.js      3.23 kB │ map:     5.96 kB
+dist/nvmsa_os/assets/node-sqlite-dialect-CxrITVBn.js              3.23 kB │ map:     5.96 kB
+dist/nvmsa_os/assets/d1-sqlite-dialect-CFQyWgtB-BDQxdHwc.js       5.41 kB │ map:     9.61 kB
+dist/nvmsa_os/assets/dist-jpEdQCo4.js                            14.15 kB │ map:    26.90 kB
+dist/nvmsa_os/assets/index-BhrfP5TK.js                        1,965.97 kB │ map: 4,240.18 kB
+✓ built in 1.82s
+vite v6.4.6 building for production...
+transforming...
+✓ 2119 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/client/.assetsignore                                             0.02 kB
+dist/client/index.html                                                0.89 kB │ gzip:   0.49 kB
+dist/client/assets/chivo-mono-vietnamese-500-normal-xwWRnSK6.woff2    4.93 kB
+dist/client/assets/chivo-mono-vietnamese-400-normal-Drvd1ekh.woff2    5.10 kB
+dist/client/assets/chivo-mono-vietnamese-500-normal-XrHUrQoZ.woff     6.91 kB
+dist/client/assets/chivo-mono-vietnamese-400-normal-Dm4OwksM.woff     7.02 kB
+dist/client/assets/chivo-vietnamese-wght-normal-BjQIDkhi.woff2        9.86 kB
+dist/client/assets/chivo-mono-latin-ext-500-normal-D1z6GQOH.woff2    11.36 kB
+dist/client/assets/chivo-mono-latin-ext-400-normal-UHfHOjZK.woff2    11.41 kB
+dist/client/assets/chivo-mono-latin-500-normal-yaIk6wkS.woff2        12.01 kB
+dist/client/assets/chivo-mono-latin-400-normal-DZ3T-ph7.woff2        12.11 kB
+dist/client/assets/chivo-mono-latin-500-normal-BJB2L2Ln.woff         15.34 kB
+dist/client/assets/chivo-mono-latin-400-normal-BIF4JAKS.woff         15.52 kB
+dist/client/assets/chivo-mono-latin-ext-500-normal-WNoP_gXg.woff     15.60 kB
+dist/client/assets/chivo-mono-latin-ext-400-normal-D2sLLYA-.woff     15.73 kB
+dist/client/assets/chivo-latin-ext-wght-normal-CuxPzFD0.woff2        24.77 kB
+dist/client/assets/chivo-latin-wght-normal-CPi3f958.woff2            33.22 kB
+dist/client/assets/index-CxRro2dB.css                                55.78 kB │ gzip:  10.92 kB
+dist/client/assets/is-html-element-7ctqunNs.js                        0.12 kB │ gzip:   0.13 kB
+dist/client/assets/Badge-CQUA6j-k.js                                  4.53 kB │ gzip:   1.37 kB
+dist/client/assets/SignInSheet-XxBWGeOi.js                            5.14 kB │ gzip:   2.28 kB
+dist/client/assets/admin-l2yttNqg.js                                 11.55 kB │ gzip:   3.64 kB
+dist/client/assets/useMutation-C3gv5zqV.js                           12.23 kB │ gzip:   4.09 kB
+dist/client/assets/BottomSheet-Bz40gSca.js                           45.16 kB │ gzip:  16.61 kB
+dist/client/assets/domAnimation-mn1XO_qP.js                          52.05 kB │ gzip:  20.23 kB
+dist/client/assets/calendar-BWA9lvUz.js                              53.29 kB │ gzip:  15.93 kB
+dist/client/assets/index-D1G0BZ4O.js                                315.75 kB │ gzip: 100.60 kB
+✓ built in 1.61s

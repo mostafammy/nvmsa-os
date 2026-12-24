@@ -1,0 +1,121 @@
+{
+  "390": {
+    "viewport": "390x844",
+    "domNodes": 270,
+    "fontFamilies": [
+      "-apple-system"
+    ],
+    "fontSizeCount": 5,
+    "fontSizes": [
+      "10px",
+      "11px",
+      "12px",
+      "14px",
+      "16px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "600",
+      "700",
+      "800"
+    ],
+    "textColorCount": 6,
+    "textUnder12px": 51,
+    "textElements": 112,
+    "lowContrast": 0,
+    "lowContrastSamples": [],
+    "tapTargets": 60,
+    "tapTargetsUnder44": 17,
+    "tapTargetsUnder44Samples": [
+      "Month grid view 30x22",
+      "Agenda list view 30x22",
+      "All 41x26",
+      "EB 42x26",
+      "SCOME 70x26",
+      "SCOPE 67x26",
+      "SCOPH 69x26",
+      "SCORA 69x26",
+      "SCORE 68x26",
+      "SCORP 68x26",
+      "CBSDD 69x26",
+      "PNSDD 69x26"
+    ],
+    "radiusValues": 5,
+    "shadowValues": 3,
+    "elementsWithMotion": 58,
+    "horizontalOverflow": false,
+    "pageHeight": 870,
+    "dayCellSize": "45x78",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "16px",
+      "family": "-apple-system"
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "14px",
+      "family": "-apple-system"
+    },
+    "bodyBg": "oklch(0.984 0.003 247.858)"
+  },
+  "1440": {
+    "viewport": "1440x900",
+    "domNodes": 270,
+    "fontFamilies": [
+      "-apple-system"
+    ],
+    "fontSizeCount": 4,
+    "fontSizes": [
+      "10px",
+      "11px",
+      "12px",
+      "16px"
+    ],
+    "fontWeights": [
+      "400",
+      "500",
+      "600",
+      "700",
+      "800"
+    ],
+    "textColorCount": 7,
+    "textUnder12px": 51,
+    "textElements": 114,
+    "lowContrast": 0,
+    "lowContrastSamples": [],
+    "tapTargets": 60,
+    "tapTargetsUnder44": 18,
+    "tapTargetsUnder44Samples": [
+      "Sign In 85x28",
+      "Month grid view 59x24",
+      "Agenda list view 79x24",
+      "All 41x26",
+      "EB 42x26",
+      "SCOME 70x26",
+      "SCOPE 67x26",
+      "SCOPH 69x26",
+      "SCORA 69x26",
+      "SCORE 68x26",
+      "SCORP 68x26",
+      "CBSDD 69x26"
+    ],
+    "radiusValues": 5,
+    "shadowValues": 3,
+    "elementsWithMotion": 58,
+    "horizontalOverflow": false,
+    "pageHeight": 962,
+    "dayCellSize": "95x90",
+    "h1": {
+      "text": "Content Calendar",
+      "size": "16px",
+      "family": "-apple-system"
+    },
+    "monthHeading": {
+      "text": "November 2026",
+      "size": "16px",
+      "family": "-apple-system"
+    },
+    "bodyBg": "oklch(0.984 0.003 247.858)"
+  }
+}

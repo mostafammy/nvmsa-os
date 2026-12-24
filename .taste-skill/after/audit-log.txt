@@ -1,0 +1,113 @@
+click-through: 17/17 passed
+PASS  route / redirects to /calendar  
+PASS  unknown route redirects to /calendar  
+PASS  /admin without a seat redirects to /calendar  
+PASS  Next month button  November 2026 -> December 2026 
+PASS  Previous month button  -> November 2026 
+PASS  Today button returns to current month  -> November 2026 
+PASS  Swipe left changes month  November 2026 -> December 2026
+PASS  Agenda view toggle  
+PASS  Grid view toggle  
+PASS  Unit filter chips (All + each unit)  ALL* EB* SCOME* SCOPE* SCOPH* SCORA* SCORE* SCORP* CBSDD* PNSDD* PSDD* RSDD*
+PASS  Tap an open day opens the booking sheet  
+PASS  Escape closes the sheet  
+PASS  Keyboard arrows move focus across day cells  2026-11-01 -> 2026-11-02
+PASS  Header Sign In opens the Google sheet  
+PASS  Close panel button closes the sheet  
+PASS  Backdrop tap closes the sheet  
+PASS  Continue with Google starts the OAuth request  http://localhost:5173/api/auth/sign-in/social
+{
+ "390": {
+  "viewport": "390x844",
+  "domNodes": 294,
+  "fontFamilies": [
+   "Chivo Variable",
+   "Chivo Mono"
+  ],
+  "fontSizeCount": 6,
+  "fontSizes": [
+   "13px",
+   "14px",
+   "15px",
+   "17px",
+   "22px",
+   "30px"
+  ],
+  "fontWeights": [
+   "400",
+   "500",
+   "700"
+  ],
+  "textColorCount": 5,
+  "textUnder12px": 0,
+  "textElements": 71,
+  "lowContrast": 0,
+  "lowContrastSamples": [],
+  "tapTargets": 59,
+  "tapTargetsUnder44": 0,
+  "tapTargetsUnder44Samples": [],
+  "radiusValues": 4,
+  "shadowValues": 4,
+  "elementsWithMotion": 62,
+  "horizontalOverflow": false,
+  "pageHeight": 1008,
+  "dayCellSize": "44x72",
+  "h1": {
+   "text": "Content Calendar",
+   "size": "17px",
+   "family": "\"Chivo Variable\""
+  },
+  "monthHeading": {
+   "text": "November 2026",
+   "size": "30px",
+   "family": "\"Chivo Variable\""
+  },
+  "bodyBg": "rgb(246, 245, 241)"
+ },
+ "1440": {
+  "viewport": "1440x900",
+  "domNodes": 294,
+  "fontFamilies": [
+   "Chivo Variable",
+   "Chivo Mono"
+  ],
+  "fontSizeCount": 5,
+  "fontSizes": [
+   "13px",
+   "14px",
+   "17px",
+   "22px",
+   "40px"
+  ],
+  "fontWeights": [
+   "400",
+   "500",
+   "700"
+  ],
+  "textColorCount": 5,
+  "textUnder12px": 0,
+  "textElements": 73,
+  "lowContrast": 0,
+  "lowContrastSamples": [],
+  "tapTargets": 59,
+  "tapTargetsUnder44": 0,
+  "tapTargetsUnder44Samples": [],
+  "radiusValues": 4,
+  "shadowValues": 4,
+  "elementsWithMotion": 104,
+  "horizontalOverflow": false,
+  "pageHeight": 1153,
+  "dayCellSize": "90x96",
+  "h1": {
+   "text": "Content Calendar",
+   "size": "17px",
+   "family": "\"Chivo Variable\""
+  },
+  "monthHeading": {
+   "text": "November 2026",
+   "size": "40px",
+   "family": "\"Chivo Variable\""
+  },
+  "bodyBg": "rgb(246, 245, 241)"
+ }
+}
