@@ -54,10 +54,14 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
 
   it('serves GET /api/v1/scoring/leaderboard publicly with no-store and no private breakdowns', async () => {
     vi.spyOn(D1ScoringRepository.prototype, 'getLcPolicy').mockResolvedValue({
-      activeScoringPeriod: '2026-2027',
+      pnsddFollowsOfficerFreeze: false,
+      officerBookingEnabled: true,
+      bookingFreezeNotice: null,
+      maxAdvanceBookingDays: null,
+      relocationsEnabled: true,
       scoringAggregationMode: 'RAW_ACCUMULATIVE',
-      calendarSlotEnforcement: 'STRICT',
-      updatedAt: '2026-01-01T00:00:00.000Z',
+      activeScoringPeriod: '2026-2027',
+      scoringSubmissionsEnabled: true,
     });
     vi.spyOn(D1ScoringRepository.prototype, 'listLeaderboard').mockResolvedValue({
       totalEligible: 1,
@@ -66,6 +70,7 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
           member: {
             id: 'NVMSA-2627-001',
             fullName: 'Sara Ahmed',
+            normalizedName: 'sara ahmed',
             email: 'sara@nvmsa.us',
             orgUnitId: 'SCOME',
             membershipStatus: 'ACTIVE',
@@ -109,14 +114,19 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
 
   it('serves GET /api/v1/scoring/leaderboard/:memberId/profile publicly with no-store and allowlisted fields', async () => {
     vi.spyOn(D1ScoringRepository.prototype, 'getLcPolicy').mockResolvedValue({
-      activeScoringPeriod: '2026-2027',
+      pnsddFollowsOfficerFreeze: false,
+      officerBookingEnabled: true,
+      bookingFreezeNotice: null,
+      maxAdvanceBookingDays: null,
+      relocationsEnabled: true,
       scoringAggregationMode: 'RAW_ACCUMULATIVE',
-      calendarSlotEnforcement: 'STRICT',
-      updatedAt: '2026-01-01T00:00:00.000Z',
+      activeScoringPeriod: '2026-2027',
+      scoringSubmissionsEnabled: true,
     });
     vi.spyOn(D1ScoringRepository.prototype, 'findMemberById').mockResolvedValue({
       id: 'NVMSA-2627-001',
       fullName: 'Sara Ahmed',
+      normalizedName: 'sara ahmed',
       email: 'sara@nvmsa.us',
       orgUnitId: 'SCOME',
       membershipStatus: 'ACTIVE',

@@ -10,7 +10,6 @@ import {
   ForbiddenError,
   NotFoundError,
   PreconditionFailedError,
-  UnauthorizedError,
   ValidationError,
 } from '../../core/errors/domain-errors';
 import { InMemoryScoringRepository } from './repositories/in-memory-scoring.repository';
