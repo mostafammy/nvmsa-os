@@ -24,6 +24,8 @@ export function ProposalReviewCard({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const { preview } = proposal;
+  const ingestionPreview = preview.ingestionPreview;
+  const isIngestion = preview.operation === 'INGEST_MEMBERS' || Boolean(ingestionPreview);
 
   const items: readonly ProposalMemberItem[] =
     proposal.commitResults && proposal.commitResults.length > 0
@@ -103,8 +105,25 @@ export function ProposalReviewCard({
         </AnimatePresence>
       </div>
 
+      {/* Ingestion summary */}
+      {ingestionPreview && (
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
+          {ingestionPreview.createCount > 0 && (
+            <span className="font-semibold text-brand-text">
+              {ingestionPreview.createCount} new
+            </span>
+          )}
+          {ingestionPreview.updateCount > 0 && (
+            <span className="font-semibold text-ink">
+              {ingestionPreview.updateCount} update
+            </span>
+          )}
+          <span className="text-muted">Source: {ingestionPreview.source}</span>
+        </div>
+      )}
+
       {/* Points summary */}
-      {preview.deltaPointsX100 !== null && (
+      {!isIngestion && preview.deltaPointsX100 !== null && (
         <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
           {!isBatch && preview.beforeTotalX100 !== null && (
             <span className="text-muted">
@@ -124,8 +143,61 @@ export function ProposalReviewCard({
         </div>
       )}
 
-      {/* Affected members list (batch or single item) */}
-      {items.length > 0 ? (
+      {/* Planned ingestion rows OR affected members list (batch or single item) */}
+      {ingestionPreview ? (
+        ingestionPreview.items.length > 0 && (
+          <div
+            className="overflow-y-auto rounded-xl border border-line bg-surface/85"
+            style={{ maxHeight: '14rem', overscrollBehavior: 'contain' }}
+          >
+            {ingestionPreview.items.map((item, idx) => {
+              const isCreate = item.action === 'CREATE';
+              const displayId =
+                isCreate && (!item.id || /^row-\d+$/i.test(item.id)) ? 'New' : item.id;
+              return (
+                <div
+                  key={`${item.action}-${item.id}-${item.email}-${idx}`}
+                  className="space-y-1"
+                  style={{
+                    padding: '0.5rem 0.75rem',
+                    borderTop: idx > 0 ? '1px solid var(--color-line)' : undefined,
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <Badge
+                        className={
+                          isCreate
+                            ? 'border-brand-glow/30 bg-brand-soft text-brand-text'
+                            : 'border-line-strong bg-surface/85 text-ink-soft'
+                        }
+                      >
+                        {item.action}
+                      </Badge>
+                      <span className="font-mono text-[12px] text-muted">{displayId}</span>
+                      <span className="truncate font-medium text-ink" dir="auto">
+                        {item.fullName}
+                      </span>
+                    </div>
+                    <Badge>{item.orgUnitId}</Badge>
+                  </div>
+                  <div className="truncate font-mono text-[12px] text-muted">{item.email}</div>
+                  {item.newAliases.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[12px] text-muted">Aliases:</span>
+                      {item.newAliases.map((alias) => (
+                        <Badge key={alias} className="border-line bg-surface/60 text-ink-soft">
+                          <span dir="auto">{alias}</span>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : items.length > 0 ? (
         <div
           className="overflow-y-auto rounded-xl border border-line bg-surface/85"
           style={{ maxHeight: '14rem', overscrollBehavior: 'contain' }}
@@ -270,15 +342,19 @@ export function ProposalReviewCard({
             transition={{ duration: 0.22, ease: MOTION_EASE.enter }}
             className="font-mono text-[12px] text-brand-text"
           >
-            {hasCommitVerification
-              ? isBatch
-                ? `Verified: ${updatedCount}/${actionableItems.length} members updated${
-                    skippedItems.length > 0 ? ` · ${skippedItems.length} skipped` : ''
-                  } · Audit ${proposal.committedAuditId?.slice(0, 8) ?? 'ok'}`
-                : `Verified · Score updated${
-                    skippedItems.length > 0 ? ` · ${skippedItems.length} skipped` : ''
-                  } · Audit ${proposal.committedAuditId?.slice(0, 8) ?? 'ok'}`
-              : `Committed · Audit ${proposal.committedAuditId?.slice(0, 8) ?? 'ok'}`}
+            {isIngestion
+              ? `Committed · ${proposal.committedLedgerIds.length} member${
+                  proposal.committedLedgerIds.length === 1 ? '' : 's'
+                } synced`
+              : hasCommitVerification
+                ? isBatch
+                  ? `Verified: ${updatedCount}/${actionableItems.length} members updated${
+                      skippedItems.length > 0 ? ` · ${skippedItems.length} skipped` : ''
+                    } · Audit ${proposal.committedAuditId?.slice(0, 8) ?? 'ok'}`
+                  : `Verified · Score updated${
+                      skippedItems.length > 0 ? ` · ${skippedItems.length} skipped` : ''
+                    } · Audit ${proposal.committedAuditId?.slice(0, 8) ?? 'ok'}`
+                : `Committed · Audit ${proposal.committedAuditId?.slice(0, 8) ?? 'ok'}`}
           </m.p>
         )}
       </AnimatePresence>
@@ -315,9 +391,13 @@ export function ProposalReviewCard({
               <Check className="h-4 w-4" />
               {busy
                 ? 'Confirming…'
-                : isBatch
-                  ? `Confirm change (${actionableItems.length} members)`
-                  : 'Confirm change'}
+                : isIngestion && ingestionPreview
+                  ? ingestionPreview.total === 1
+                    ? 'Confirm change'
+                    : `Confirm change (${ingestionPreview.total} members)`
+                  : isBatch
+                    ? `Confirm change (${actionableItems.length} members)`
+                    : 'Confirm change'}
             </Button>
           </div>
         </div>
