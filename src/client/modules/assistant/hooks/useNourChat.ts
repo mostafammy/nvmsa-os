@@ -5,6 +5,7 @@ import type {
   AssistantUiContext,
 } from '@shared/types';
 import {
+  appendAssistantProposalMembers,
   cancelAssistantProposal,
   confirmAssistantProposal,
   fetchThreadMessages,
@@ -169,6 +170,13 @@ export function useNourChat(userId: string | null, uiContext?: AssistantUiContex
                       nextArtifacts[idx] = event.artifact;
                       return { ...m, artifacts: nextArtifacts };
                     }
+                  } else if (event.artifact.type === 'disambiguation') {
+                    const idx = existing.findIndex((a) => a.type === 'disambiguation');
+                    if (idx >= 0) {
+                      const nextArtifacts = [...existing];
+                      nextArtifacts[idx] = event.artifact;
+                      return { ...m, artifacts: nextArtifacts };
+                    }
                   }
                   return { ...m, artifacts: [...existing, event.artifact] };
                 }),
@@ -230,6 +238,15 @@ export function useNourChat(userId: string | null, uiContext?: AssistantUiContex
     [updateProposalInMessages],
   );
 
+  const appendProposalMembers = useCallback(
+    async (proposalId: string, addMemberIds: readonly string[]) => {
+      const { proposal } = await appendAssistantProposalMembers(proposalId, addMemberIds);
+      updateProposalInMessages(proposal);
+      return proposal;
+    },
+    [updateProposalInMessages],
+  );
+
   return {
     activeThreadId: threadId,
     messages,
@@ -241,5 +258,6 @@ export function useNourChat(userId: string | null, uiContext?: AssistantUiContex
     clear,
     confirmProposal,
     cancelProposal,
+    appendProposalMembers,
   };
 }

@@ -93,6 +93,20 @@ export async function cancelAssistantProposal(
   return (await res.json()) as { proposal: AssistantProposalView };
 }
 
+export async function appendAssistantProposalMembers(
+  proposalId: string,
+  addMemberIds: readonly string[],
+): Promise<{ proposal: AssistantProposalView }> {
+  const res = await fetch(`/api/v1/assistant/proposals/${encodeURIComponent(proposalId)}/members`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ addMemberIds }),
+  });
+  if (!res.ok) throw await parseApiError(res, 'Could not add selected members to review card');
+  return (await res.json()) as { proposal: AssistantProposalView };
+}
+
 export async function streamNourChat(
   input: AssistantChatInput,
   signal: AbortSignal,
