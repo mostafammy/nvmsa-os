@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SCORING_AGGREGATION_MODES } from '../constants/scoring';
 import { SeatCapabilitiesSchema, VisibleSeatTierSchema } from './auth.schema';
 
 export const ConfigurableCapabilitiesSchema = SeatCapabilitiesSchema.omit({
@@ -13,6 +14,10 @@ export const NullableConfigurableCapabilitiesSchema = z.object({
   canManageSeats: z.boolean().nullable().optional(),
   canManageOrgUnits: z.boolean().nullable().optional(),
   canManageConfig: z.boolean().nullable().optional(),
+  canSubmitScoringBatch: z.boolean().nullable().optional(),
+  canApproveScores: z.boolean().nullable().optional(),
+  canLogPrivateScores: z.boolean().nullable().optional(),
+  canManageScoringRegistry: z.boolean().nullable().optional(),
 });
 
 export const LcConfigPublicSchema = z.object({
@@ -21,6 +26,9 @@ export const LcConfigPublicSchema = z.object({
   bookingFreezeNotice: z.string().nullable(),
   maxAdvanceBookingDays: z.number().int().min(1).max(365).nullable(),
   relocationsEnabled: z.boolean(),
+  scoringAggregationMode: z.enum(SCORING_AGGREGATION_MODES),
+  activeScoringPeriod: z.string().min(1).max(32),
+  scoringSubmissionsEnabled: z.boolean(),
 });
 
 export const LcConfigSchema = LcConfigPublicSchema.extend({
@@ -35,6 +43,9 @@ export const UpdateLcConfigInputSchema = z
     bookingFreezeNotice: z.string().trim().max(280).nullable().optional(),
     maxAdvanceBookingDays: z.number().int().min(1).max(365).nullable().optional(),
     relocationsEnabled: z.boolean().optional(),
+    scoringAggregationMode: z.enum(SCORING_AGGREGATION_MODES).optional(),
+    activeScoringPeriod: z.string().trim().min(2).max(32).optional(),
+    scoringSubmissionsEnabled: z.boolean().optional(),
     clearBookingOverrides: z.boolean().optional(),
     reason: z.string().trim().max(280).optional(),
   })
@@ -44,7 +55,10 @@ export const UpdateLcConfigInputSchema = z
       data.pnsddFollowsOfficerFreeze !== undefined ||
       data.bookingFreezeNotice !== undefined ||
       data.maxAdvanceBookingDays !== undefined ||
-      data.relocationsEnabled !== undefined,
+      data.relocationsEnabled !== undefined ||
+      data.scoringAggregationMode !== undefined ||
+      data.activeScoringPeriod !== undefined ||
+      data.scoringSubmissionsEnabled !== undefined,
     {
       message: 'Provide at least one LC configuration field to update',
     },
@@ -67,7 +81,11 @@ export const UpdateTierPolicyInputSchema = ConfigurableCapabilitiesSchema.partia
       data.canBackfillPastDates !== undefined ||
       data.canManageSeats !== undefined ||
       data.canManageOrgUnits !== undefined ||
-      data.canManageConfig !== undefined,
+      data.canManageConfig !== undefined ||
+      data.canSubmitScoringBatch !== undefined ||
+      data.canApproveScores !== undefined ||
+      data.canLogPrivateScores !== undefined ||
+      data.canManageScoringRegistry !== undefined,
     {
       message: 'Provide at least one capability flag to update',
     },
@@ -91,7 +109,11 @@ export const UpdateSeatOverrideInputSchema = NullableConfigurableCapabilitiesSch
     data.canBackfillPastDates !== undefined ||
     data.canManageSeats !== undefined ||
     data.canManageOrgUnits !== undefined ||
-    data.canManageConfig !== undefined,
+    data.canManageConfig !== undefined ||
+    data.canSubmitScoringBatch !== undefined ||
+    data.canApproveScores !== undefined ||
+    data.canLogPrivateScores !== undefined ||
+    data.canManageScoringRegistry !== undefined,
   {
     message: 'Provide at least one seat override flag to update',
   },

@@ -15,6 +15,10 @@ export const SeatCapabilitiesSchema = z.object({
   canManageSeats: z.boolean(),
   canManageOrgUnits: z.boolean(),
   canManageConfig: z.boolean(),
+  canSubmitScoringBatch: z.boolean(),
+  canApproveScores: z.boolean(),
+  canLogPrivateScores: z.boolean(),
+  canManageScoringRegistry: z.boolean(),
   canSeeSuperAdmin: z.boolean(),
 });
 
@@ -103,5 +107,6 @@ export const SeatSessionUserSchema = z.object({
   tier: SeatTierSchema,
   allowedOrgUnits: z.array(z.string().min(1)),
   defaultOrgUnitId: z.string().min(1),
+  memberId: z.string().min(1).nullable().optional(),
   capabilities: SeatCapabilitiesSchema,
 });
