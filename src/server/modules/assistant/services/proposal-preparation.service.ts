@@ -686,4 +686,251 @@ export class ProposalPreparationService {
     const created = await this.proposalRepo.createProposal(row);
     return projectProposalView(created);
   }
+
+  /**
+   * Appends newly disambiguated members into an existing PENDING DIRECT_ENTRY proposal
+   * in-place, running the 2-layer duplicate guard and recomputing a fresh fingerprint.
+   */
+  async appendMembersToProposal(
+    proposalId: string,
+    addMemberIds: readonly string[],
+    actor: SeatSessionUser,
+  ): Promise<AssistantProposalView> {
+    if (!canPrepareScoreChange(actor) || !actor.capabilities.canLogPrivateScores) {
+      throw new ForbiddenError('Missing permission to update this proposal');
+    }
+
+    const proposal = await this.proposalRepo.findProposalById(proposalId);
+    if (!proposal) throw new NotFoundError('Proposal not found');
+    if (proposal.actorId !== actor.id) {
+      throw new ForbiddenError('Only the user who requested this proposal can update it');
+    }
+    if (proposal.status !== 'PENDING') {
+      throw new ConflictError(`Proposal cannot be updated (status: ${proposal.status})`);
+    }
+    if (proposal.operation !== 'DIRECT_ENTRY') {
+      throw new ValidationError('Only DIRECT_ENTRY proposals support appending members');
+    }
+
+    const nowIso = this.clock().toISOString();
+    if (proposal.expiresAt <= nowIso) {
+      await this.proposalRepo.updateProposalStatus(proposal.id, 'PENDING', {
+        status: 'EXPIRED',
+        nextMutationId: crypto.randomUUID(),
+        updatedAt: nowIso,
+      });
+      throw new ConflictError('PROPOSAL_EXPIRED: This preview expired. Ask Nour for a fresh one.');
+    }
+
+    const storedInput = JSON.parse(proposal.normalizedInputJson) as PrepareScoreChangeToolInput & {
+      resolvedRuleId: string | null;
+    };
+    const prevPreview = JSON.parse(proposal.previewJson) as ProposalPreview;
+    const rule = storedInput.resolvedRuleId
+      ? await this.ruleRepo.findRuleById(storedInput.resolvedRuleId)
+      : null;
+    if (!rule || !rule.isActive) {
+      throw new ConflictError('STALE_PROPOSAL: Target scoring rule is no longer active');
+    }
+
+    const period = proposal.scoringPeriod;
+    const existingEligibleIds = storedInput.memberIds?.length
+      ? [...new Set(storedInput.memberIds)]
+      : storedInput.memberId
+        ? [storedInput.memberId]
+        : [];
+    const existingSkipped = (prevPreview.items ?? []).filter(
+      (item) => item.status === 'SKIPPED_DUPLICATE',
+    );
+    const alreadyPresent = new Set<string>([
+      ...existingEligibleIds,
+      ...existingSkipped.map((item) => item.memberId),
+    ]);
+    const uniqueNewIds = [...new Set(addMemberIds)].filter((id) => !alreadyPresent.has(id));
+
+    if (uniqueNewIds.length === 0) {
+      return projectProposalView(proposal);
+    }
+
+    const newLookups = await Promise.all(
+      uniqueNewIds.map(async (id) => {
+        const [member, summary, existingLedger] = await Promise.all([
+          this.registryRepo.findMemberById(id),
+          this.readRepo.getMemberSummary(id, period),
+          storedInput.allowDuplicates
+            ? Promise.resolve([])
+            : this.readRepo.listMemberLedger({
+                memberId: id,
+                period,
+                includePrivate: true,
+                limit: 200,
+              }),
+        ]);
+        if (!member) throw new NotFoundError(`Member "${id}" not found`);
+        return { member, summary, existingLedger };
+      }),
+    );
+
+    const delta = calculateLedgerPoints(rule, storedInput.modifier);
+    const newVerdicts = storedInput.allowDuplicates
+      ? newLookups.map(() => ({ status: 'DISTINCT' as const }))
+      : await this.hybridDuplicateGuard.checkBatch(
+          newLookups.map(({ member, existingLedger }) => ({
+            memberId: member.id,
+            memberName: member.fullName,
+            ruleId: rule.id,
+            ruleLabel: `${rule.category} — ${rule.roleName}`,
+            eventTitle: storedInput.eventTitle,
+            notes: storedInput.reason,
+            existingLedger,
+            nowIso,
+          })),
+        );
+
+    const addedEligible: ProposalMemberItem[] = [];
+    const addedSkipped: ProposalMemberItem[] = [];
+    const overlapWarnings: string[] = [];
+
+    for (let i = 0; i < newLookups.length; i += 1) {
+      const { member, summary } = newLookups[i]!;
+      const verdict = newVerdicts[i]!;
+      const before = summary?.rawTotalX100 ?? 0;
+
+      if (verdict.status === 'DUPLICATE') {
+        addedSkipped.push({
+          memberId: member.id,
+          memberName: member.fullName,
+          orgUnitId: member.orgUnitId,
+          beforeTotalX100: before,
+          deltaPointsX100: 0,
+          afterTotalX100: before,
+          status: 'SKIPPED_DUPLICATE',
+          duplicateOf: {
+            ledgerId: verdict.existingEntry.ledgerId,
+            occasionText: verdict.existingEntry.occasionText,
+            pointsX100: verdict.existingEntry.pointsX100,
+            createdAt: verdict.existingEntry.createdAt,
+          },
+        });
+        continue;
+      }
+
+      if (verdict.status === 'POSSIBLE_OVERLAP') {
+        overlapWarnings.push(verdict.warning);
+      }
+
+      addedEligible.push({
+        memberId: member.id,
+        memberName: member.fullName,
+        orgUnitId: member.orgUnitId,
+        beforeTotalX100: before,
+        deltaPointsX100: delta,
+        afterTotalX100: before + delta,
+        status: 'PENDING',
+      });
+    }
+
+    // Re-read summaries for existing eligible members so the new stateFingerprint is strictly fresh
+    const refreshedExisting = await Promise.all(
+      existingEligibleIds.map(async (id) => {
+        const [member, summary] = await Promise.all([
+          this.registryRepo.findMemberById(id),
+          this.readRepo.getMemberSummary(id, period),
+        ]);
+        const prevItem = prevPreview.items?.find((it) => it.memberId === id);
+        const before = summary?.rawTotalX100 ?? prevItem?.beforeTotalX100 ?? 0;
+        return {
+          memberId: id,
+          memberName: member?.fullName ?? prevItem?.memberName ?? id,
+          orgUnitId: member?.orgUnitId ?? prevItem?.orgUnitId ?? '',
+          beforeTotalX100: before,
+          deltaPointsX100: delta,
+          afterTotalX100: before + delta,
+          status: 'PENDING' as const,
+        };
+      }),
+    );
+
+    const eligibleItems: ProposalMemberItem[] = [...refreshedExisting, ...addedEligible];
+    const skippedItems: ProposalMemberItem[] = [...existingSkipped, ...addedSkipped];
+    const allEligibleIds = eligibleItems.map((i) => i.memberId);
+
+    const nextStoredInput = {
+      ...storedInput,
+      memberId: allEligibleIds.length === 1 ? allEligibleIds[0] : undefined,
+      memberIds: allEligibleIds.length > 1 ? allEligibleIds : undefined,
+    };
+
+    const fingerprintParts: Record<string, unknown> =
+      eligibleItems.length === 1
+        ? {
+            operation: 'DIRECT_ENTRY',
+            period,
+            memberId: eligibleItems[0]!.memberId,
+            beforeTotalX100: eligibleItems[0]!.beforeTotalX100,
+            ruleId: rule.id,
+            ruleUpdatedAt: rule.updatedAt,
+            computedDeltaX100: delta,
+          }
+        : {
+            operation: 'DIRECT_ENTRY',
+            period,
+            members: eligibleItems.map((i) => ({
+              memberId: i.memberId,
+              beforeTotalX100: i.beforeTotalX100,
+            })),
+            ruleId: rule.id,
+            ruleUpdatedAt: rule.updatedAt,
+            computedDeltaX100: delta,
+          };
+
+    const baseWarnings = prevPreview.warnings.filter(
+      (w) => !w.startsWith('Skipped ') && !w.includes('who already received points'),
+    );
+    const warnings = [...baseWarnings];
+    if (skippedItems.length > 0) {
+      warnings.push(
+        `Skipped ${skippedItems.length} member(s) who already received points for this occasion to prevent double-counting.`,
+      );
+    }
+    for (const w of overlapWarnings) {
+      if (!warnings.includes(w)) warnings.push(w);
+    }
+
+    const nextPreview: ProposalPreview = {
+      ...prevPreview,
+      title: storedInput.eventTitle
+        ? eligibleItems.length === 1
+          ? `${storedInput.eventTitle} — ${rule.roleName}`
+          : `${storedInput.eventTitle} (${eligibleItems.length} members)`
+        : eligibleItems.length === 1
+          ? `Direct entry: ${rule.roleName}`
+          : `${rule.roleName} (${eligibleItems.length} members)`,
+      memberId: eligibleItems.length === 1 ? eligibleItems[0]!.memberId : null,
+      memberName:
+        eligibleItems.length === 1
+          ? eligibleItems[0]!.memberName
+          : `${eligibleItems.length} members`,
+      items: [...eligibleItems, ...skippedItems],
+      skippedDuplicatesCount: skippedItems.length,
+      beforeTotalX100: eligibleItems.length === 1 ? eligibleItems[0]!.beforeTotalX100 : null,
+      afterTotalX100: eligibleItems.length === 1 ? eligibleItems[0]!.afterTotalX100 : null,
+      warnings,
+    };
+
+    const fingerprint = await computeProposalFingerprint(fingerprintParts);
+    const updated = await this.proposalRepo.updatePendingProposalPayload(proposal.id, {
+      targetMemberId: eligibleItems.length === 1 ? eligibleItems[0]!.memberId : null,
+      normalizedInputJson: JSON.stringify(nextStoredInput),
+      stateFingerprint: fingerprint,
+      previewJson: JSON.stringify(nextPreview),
+      nextMutationId: crypto.randomUUID(),
+      updatedAt: nowIso,
+    });
+
+    if (!updated) {
+      throw new ConflictError('Proposal was modified concurrently; please retry.');
+    }
+    return projectProposalView(updated);
+  }
 }

@@ -1,6 +1,10 @@
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
-import { AssistantChatInputSchema, ConfirmProposalInputSchema } from '@shared/schemas';
+import {
+  AppendProposalMembersInputSchema,
+  AssistantChatInputSchema,
+  ConfirmProposalInputSchema,
+} from '@shared/schemas';
 import type { AssistantStreamEvent } from '@shared/types';
 import type { AppEnv, Env } from '../../core/config/env';
 import { createDb } from '../../core/db/client';
@@ -251,6 +255,24 @@ export const assistantRoutes = new Hono<AppEnv>()
         body?.reason,
       );
       c.set('telemetryOutcome', 'committed');
+      c.header('Cache-Control', 'private, no-store');
+      return c.json({ proposal });
+    },
+  )
+  .post(
+    '/proposals/:id/members',
+    requireAuthenticated(),
+    requireSameOrigin(),
+    zValidator('json', AppendProposalMembersInputSchema),
+    async (c) => {
+      const proposalId = c.req.param('id');
+      const body = c.req.valid('json');
+      const { prepService } = createAssistantContainer(c.env);
+      const proposal = await prepService.appendMembersToProposal(
+        proposalId,
+        body.addMemberIds,
+        c.get('user')!,
+      );
       c.header('Cache-Control', 'private, no-store');
       return c.json({ proposal });
     },

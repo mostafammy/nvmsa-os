@@ -352,6 +352,7 @@ export class ProposalExecutionService {
               memberId,
               ruleId: input.resolvedRuleId!,
               modifier: input.modifier,
+              eventTitle: input.eventTitle,
               notes: proposal.reason,
               reason,
               ...(input.allowDuplicates ? { allowDuplicateOverride: true } : {}),
@@ -379,6 +380,38 @@ export class ProposalExecutionService {
             ledgerId: res.id,
           });
         } catch (err) {
+          if (err instanceof ConflictError && err.message.startsWith('DUPLICATE_LEDGER_ENTRY')) {
+            const details = err.details as
+              | {
+                  existingEntry?: {
+                    ledgerId: string;
+                    occasionText: string;
+                    pointsX100: number;
+                    createdAt: string;
+                  };
+                }
+              | undefined;
+            commitResults.push({
+              memberId,
+              memberName: base?.memberName ?? memberId,
+              orgUnitId: base?.orgUnitId ?? '',
+              beforeTotalX100: base?.beforeTotalX100 ?? 0,
+              deltaPointsX100: 0,
+              afterTotalX100: base?.beforeTotalX100 ?? 0,
+              status: 'SKIPPED_DUPLICATE',
+              ...(details?.existingEntry
+                ? {
+                    duplicateOf: {
+                      ledgerId: details.existingEntry.ledgerId,
+                      occasionText: details.existingEntry.occasionText,
+                      pointsX100: details.existingEntry.pointsX100,
+                      createdAt: details.existingEntry.createdAt,
+                    },
+                  }
+                : {}),
+            });
+            continue;
+          }
           if (!firstError) firstError = err;
           commitResults.push({
             memberId,
@@ -467,6 +500,7 @@ export class ProposalExecutionService {
               memberId: singleMemberId,
               ruleId: input.resolvedRuleId!,
               modifier: input.modifier,
+              eventTitle: input.eventTitle,
               notes: proposal.reason,
               reason,
               ...(input.allowDuplicates ? { allowDuplicateOverride: true } : {}),

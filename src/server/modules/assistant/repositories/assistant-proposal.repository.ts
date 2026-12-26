@@ -25,6 +25,17 @@ export interface IAssistantProposalRepository {
       updatedAt: string;
     },
   ): Promise<AssistantProposalRow | null>;
+  updatePendingProposalPayload(
+    id: string,
+    next: {
+      targetMemberId: string | null;
+      normalizedInputJson: string;
+      stateFingerprint: string;
+      previewJson: string;
+      nextMutationId: string;
+      updatedAt: string;
+    },
+  ): Promise<AssistantProposalRow | null>;
   upsertThread(row: AssistantThreadRow): Promise<void>;
   findThreadById(id: string): Promise<AssistantThreadRow | null>;
   listThreadsForUser(userId: string, limit?: number): Promise<AssistantThreadRow[]>;
@@ -80,6 +91,38 @@ export class D1AssistantProposalRepository implements IAssistantProposalReposito
         next.updatedAt,
         id,
         expectedStatus,
+      )
+      .run();
+    if ((res.meta?.changes ?? 0) === 0) return null;
+    return this.findProposalById(id);
+  }
+
+  async updatePendingProposalPayload(
+    id: string,
+    next: {
+      targetMemberId: string | null;
+      normalizedInputJson: string;
+      stateFingerprint: string;
+      previewJson: string;
+      nextMutationId: string;
+      updatedAt: string;
+    },
+  ): Promise<AssistantProposalRow | null> {
+    const res = await this.d1
+      .prepare(
+        `UPDATE assistant_proposals
+         SET target_member_id = ?, normalized_input_json = ?, state_fingerprint = ?,
+             preview_json = ?, last_mutation_id = ?, updated_at = ?
+         WHERE id = ? AND status = 'PENDING'`,
+      )
+      .bind(
+        next.targetMemberId,
+        next.normalizedInputJson,
+        next.stateFingerprint,
+        next.previewJson,
+        next.nextMutationId,
+        next.updatedAt,
+        id,
       )
       .run();
     if ((res.meta?.changes ?? 0) === 0) return null;
@@ -172,6 +215,32 @@ export class InMemoryAssistantProposalRepository implements IAssistantProposalRe
       status: next.status,
       committedAuditId: next.committedAuditId ?? prev.committedAuditId,
       committedLedgerIds: next.committedLedgerIds ?? prev.committedLedgerIds,
+      lastMutationId: next.nextMutationId,
+      updatedAt: next.updatedAt,
+    };
+    this.proposals.set(id, updated);
+    return { ...updated };
+  }
+
+  async updatePendingProposalPayload(
+    id: string,
+    next: {
+      targetMemberId: string | null;
+      normalizedInputJson: string;
+      stateFingerprint: string;
+      previewJson: string;
+      nextMutationId: string;
+      updatedAt: string;
+    },
+  ): Promise<AssistantProposalRow | null> {
+    const prev = this.proposals.get(id);
+    if (!prev || prev.status !== 'PENDING') return null;
+    const updated: AssistantProposalRow = {
+      ...prev,
+      targetMemberId: next.targetMemberId,
+      normalizedInputJson: next.normalizedInputJson,
+      stateFingerprint: next.stateFingerprint,
+      previewJson: next.previewJson,
       lastMutationId: next.nextMutationId,
       updatedAt: next.updatedAt,
     };
