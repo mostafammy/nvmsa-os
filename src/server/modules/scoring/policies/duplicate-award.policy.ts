@@ -39,6 +39,7 @@ export interface IDuplicateAwardDetector {
 }
 
 const JACCARD_DUPLICATE_THRESHOLD = 0.85;
+const CROSS_RULE_GRAY_ZONE_JACCARD = 0.45;
 const GENERIC_FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_GRAY_ZONE_CANDIDATES = 8;
 
@@ -116,15 +117,14 @@ export class SemanticDuplicateAwardDetector implements IDuplicateAwardDetector {
       }
     }
 
-    const activeSameRule = existingLedger.filter(
+    const activeEntries = existingLedger.filter(
       (entry) =>
         entry.status === 'APPROVED' &&
         entry.entryType !== 'REVERSAL' &&
-        !reversedIds.has(entry.id) &&
-        entry.ruleId === candidate.ruleId,
+        !reversedIds.has(entry.id),
     );
 
-    if (activeSameRule.length === 0) {
+    if (activeEntries.length === 0) {
       return { outcome: 'DISTINCT' };
     }
 
@@ -135,7 +135,8 @@ export class SemanticDuplicateAwardDetector implements IDuplicateAwardDetector {
     const grayZoneCandidates: DuplicateExistingRef[] = [];
     let likelyMatch: DuplicateMatchResult | undefined;
 
-    for (const entry of activeSameRule) {
+    for (const entry of activeEntries) {
+      const isSameRule = entry.ruleId === candidate.ruleId;
       const existingText = buildOccasionText(entry.eventTitle, entry.notes);
       const existOccasion = normalizeEventOccasion(existingText);
 
@@ -157,10 +158,11 @@ export class SemanticDuplicateAwardDetector implements IDuplicateAwardDetector {
         continue;
       }
 
-      // Strategy A: Exact canonical key match (bilingual + acronym-normalized)
+      // Strategy A: Exact canonical key match (applies same-rule AND cross-rule when >= 2 event tokens)
       if (
         candOccasion.canonicalKey.length > 0 &&
-        candOccasion.canonicalKey === existOccasion.canonicalKey
+        candOccasion.canonicalKey === existOccasion.canonicalKey &&
+        (isSameRule || candOccasion.tokens.size >= 2)
       ) {
         return {
           outcome: 'DUPLICATE',
@@ -173,9 +175,10 @@ export class SemanticDuplicateAwardDetector implements IDuplicateAwardDetector {
         };
       }
 
-      // Strategy B (tightened): Very high Jaccard overlap only — never blocks shared-template topics
+      // Strategy B (tightened): Very high Jaccard overlap (same-rule or cross-rule)
+      let jaccard = 0;
       if (candOccasion.tokens.size >= 2 && existOccasion.tokens.size >= 2) {
-        const { jaccard } = tokenOverlapMetrics(candOccasion.tokens, existOccasion.tokens);
+        jaccard = tokenOverlapMetrics(candOccasion.tokens, existOccasion.tokens).jaccard;
         if (jaccard >= JACCARD_DUPLICATE_THRESHOLD) {
           return {
             outcome: 'DUPLICATE',
@@ -183,14 +186,15 @@ export class SemanticDuplicateAwardDetector implements IDuplicateAwardDetector {
               isDuplicate: true,
               severity: 'EXACT',
               existingEntry: buildExistingRef(entry, existingText),
-              explanation: `Matches existing credit "${existingText || entry.roleName}"`,
+              explanation: `Matches existing credit "${existingText || entry.roleName}" (${entry.ruleCode})`,
             },
           };
         }
       }
 
-      // Strategy C: Generic/empty notes same-rule fallback within 24 hours
+      // Strategy C: Generic/empty notes fallback within 24h (same-rule only)
       if (
+        isSameRule &&
         !likelyMatch &&
         (candOccasion.tokens.size === 0 || existOccasion.tokens.size === 0) &&
         Number.isFinite(candidateTimeMs)
@@ -209,7 +213,11 @@ export class SemanticDuplicateAwardDetector implements IDuplicateAwardDetector {
         }
       }
 
-      if (grayZoneCandidates.length < MAX_GRAY_ZONE_CANDIDATES) {
+      // Route to Layer 2 AI gray zone if same-rule OR strong cross-rule lexical similarity
+      if (
+        (isSameRule || jaccard >= CROSS_RULE_GRAY_ZONE_JACCARD) &&
+        grayZoneCandidates.length < MAX_GRAY_ZONE_CANDIDATES
+      ) {
         grayZoneCandidates.push(buildExistingRef(entry, existingText));
       }
     }

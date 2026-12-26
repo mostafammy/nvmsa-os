@@ -92,6 +92,7 @@ export class ScoringDisciplineService {
       });
       const dup = this.duplicateDetector.detect(existingLedger, {
         ruleId: rule.id,
+        eventTitle: input.eventTitle,
         notes: input.notes ?? input.reason,
         nowIso,
       });

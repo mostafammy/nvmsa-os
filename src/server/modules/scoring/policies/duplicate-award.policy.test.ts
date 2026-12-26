@@ -646,4 +646,115 @@ describe('HybridDuplicateAwardGuard (Layer 1 Deterministic + Layer 2 AI Adjudica
     expect(createAiDuplicateAdjudicatorFromEnv({ GEMINI_API_KEY: 'g', GROQ_API_KEY: 'q' })?.providerName).toBe('gemini-flash-lite');
     expect(createAiDuplicateAdjudicatorFromEnv({ MEMBER_RESOLVER_PROVIDER: 'groq', GROQ_API_KEY: 'q' })?.providerName).toBe('groq');
   });
+
+  it('catches cross-rule duplicate events (P1_GA vs P2_MEETING) and supports in-place appendMembersToProposal', async () => {
+    const p2Rule: ScoringRuleRow = {
+      ...LGA_RULE,
+      id: 'r-p2-mtg',
+      ruleCode: 'P2_MEETING_LOCAL_ATTENDEE',
+      pillar: 'MANAGERIAL',
+      category: 'Meetings',
+      roleName: 'Attendee',
+    };
+    const member3: ScoringMemberRow = {
+      ...MEMBERS[0]!,
+      id: 'NVMSA-2627-003',
+      fullName: 'Hanaa Amr',
+      normalizedName: 'hanaa amr',
+      email: 'hanaa3@nvmsa.org',
+      orgUnitId: 'SCORP',
+    };
+
+    const scoringRepo = new InMemoryScoringRepository({
+      orgUnits: UNITS,
+      rules: [LGA_RULE, p2Rule],
+      members: [...MEMBERS, member3],
+    });
+    const proposalRepo = new InMemoryAssistantProposalRepository();
+    const discipline = new ScoringDisciplineService(
+      scoringRepo,
+      scoringRepo,
+      scoringRepo,
+      scoringRepo,
+    );
+    const approval = new ScoringApprovalService(
+      scoringRepo,
+      scoringRepo,
+      scoringRepo,
+      discipline,
+    );
+    const prep = new ProposalPreparationService(
+      proposalRepo,
+      scoringRepo,
+      scoringRepo,
+      scoringRepo,
+    );
+    const exec = new ProposalExecutionService(
+      proposalRepo,
+      scoringRepo,
+      scoringRepo,
+      approval,
+      discipline,
+    );
+
+    // Existing credit under P1_GA_LOCAL_ATTENDEE
+    await discipline.logDirectPrivateEntry(
+      {
+        memberId: 'NVMSA-2627-001',
+        ruleId: 'r-p1-ga',
+        modifier: 'NONE',
+        notes: 'Attendance of NVMSA 1st Local General Assembly (LGA)',
+      },
+      secGen,
+    );
+
+    // Cross-rule commit-time guard under P2_MEETING_LOCAL_ATTENDEE must block
+    await expect(
+      discipline.logDirectPrivateEntry(
+        {
+          memberId: 'NVMSA-2627-001',
+          ruleId: 'r-p2-mtg',
+          modifier: 'NONE',
+          eventTitle: '1st NVMSA Local Assembly (LGA)',
+          notes: 'Attending 1st NVMSA Local Assembly (LGA)',
+        },
+        secGen,
+      ),
+    ).rejects.toThrow('DUPLICATE_LEDGER_ENTRY');
+
+    // Initial proposal with 1 net-new member (NVMSA-2627-002)
+    const initial = await prep.prepareScoreChange(
+      {
+        operation: 'DIRECT_ENTRY',
+        memberIds: ['NVMSA-2627-002'],
+        ruleCode: 'P2_MEETING_LOCAL_ATTENDEE',
+        modifier: 'NONE',
+        eventTitle: '1st NVMSA Local Assembly (LGA)',
+        reason: 'Attending 1st NVMSA Local Assembly (LGA)',
+      },
+      secGen,
+    );
+    expect(initial.preview.items).toHaveLength(1);
+
+    // In-place merge of disambiguated selections: 1 duplicate (001 under P1_GA!) + 1 net-new (003)
+    const updated = await prep.appendMembersToProposal(
+      initial.id,
+      ['NVMSA-2627-001', 'NVMSA-2627-003'],
+      secGen,
+    );
+    expect(updated.id).toBe(initial.id);
+    expect(updated.preview.skippedDuplicatesCount).toBe(1);
+    expect(updated.preview.items?.map((i) => ({ id: i.memberId, status: i.status }))).toEqual([
+      { id: 'NVMSA-2627-002', status: 'PENDING' },
+      { id: 'NVMSA-2627-003', status: 'PENDING' },
+      { id: 'NVMSA-2627-001', status: 'SKIPPED_DUPLICATE' },
+    ]);
+
+    // Confirm updates ONLY 002 and 003; 001 remains at +6 (never double-counted!)
+    const confirmed = await exec.confirmProposal(updated.id, secGen);
+    expect(confirmed.status).toBe('CONFIRMED');
+    expect((await scoringRepo.getMemberSummary('NVMSA-2627-001', 'TERM-26-27'))?.rawTotalX100).toBe(600);
+    expect((await scoringRepo.getMemberSummary('NVMSA-2627-002', 'TERM-26-27'))?.rawTotalX100).toBe(600);
+    expect((await scoringRepo.getMemberSummary('NVMSA-2627-003', 'TERM-26-27'))?.rawTotalX100).toBe(600);
+  });
 });
