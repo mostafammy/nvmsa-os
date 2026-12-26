@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { SCORE_MODIFIERS, SCORING_PILLARS } from '../constants/scoring';
+import {
+  IngestAnalyzeResponseSchema,
+  IngestionProposalPreviewSchema,
+} from './ingestion.schema';
 import { ScoreChangeOperationSchema } from './scoring.schema';
 
 export const AssistantProposalOperationSchema = z.enum([
@@ -10,6 +14,7 @@ export const AssistantProposalOperationSchema = z.enum([
   'REJECT_EVENT',
   'REVIEW_CLAIM',
   'AWARD_STREAK',
+  'INGEST_MEMBERS',
 ]);
 
 export const AssistantProposalStatusSchema = z.enum([
@@ -92,9 +97,17 @@ export const PrepareScoreChangeToolInputSchema = z.object({
   allowDuplicates: z.boolean().optional(),
 });
 
+export const PrepareMemberIngestionToolInputSchema = z.object({
+  rawText: z.string().trim().min(1).max(250_000),
+  mode: z.enum(['auto', 'single', 'bulk']).optional(),
+  defaultOrgUnitId: z.string().trim().toUpperCase().min(2).max(32).optional(),
+  reason: z.string().trim().min(3).max(400),
+});
+
 export const AssistantToolCategorySchema = z.enum([
   // NVMSA OS scoring & audit categories
   'members',
+  'ingestion',
   'scorecard',
   'rules',
   'audit',
@@ -162,6 +175,7 @@ export const ProposalPreviewSchema = z.object({
   reason: z.string(),
   warnings: z.array(z.string()),
   isPrivate: z.boolean(),
+  ingestionPreview: IngestionProposalPreviewSchema.optional(),
 });
 
 export const AssistantProposalViewSchema = z.object({
@@ -192,6 +206,10 @@ export const AssistantUiArtifactSchema = z.discriminatedUnion('type', [
     meta: z.object({
       durationMs: z.number().int().nonnegative(),
     }),
+  }),
+  z.object({
+    type: z.literal('ingestion_handoff'),
+    handoff: IngestAnalyzeResponseSchema,
   }),
 ]);
 

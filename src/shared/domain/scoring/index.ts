@@ -1,4 +1,5 @@
 export * from './value-objects';
+export * from './member-value-objects';
 export * from './modifier.strategies';
 export * from './aggregation.strategies';
 export * from './scoring-engine';
