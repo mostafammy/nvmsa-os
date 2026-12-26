@@ -73,4 +73,22 @@ describe('matchMembersInDirectory (bilingual Arabic <-> Latin/Franco-Arabic)', (
     expect(byId.status).toBe('matched');
     expect(byId.matches[0]?.fullName).toBe('Habiba Ahmed Mohammed');
   });
+
+  it('auto-extracts embedded org-unit tokens and never confuses Hanaa with Hani', () => {
+    const dirWithHani: ScoringMemberView[] = [
+      ...DIRECTORY,
+      mk('NVMSA-2627-036', 'بسمله حسين ابراهيم حسين العطار', 'SCOPH'),
+      mk('NVMSA-2627-002', 'Hana Mahmoud Hussien', 'SCORP'),
+      mk('NVMSA-2627-064', 'Eizz eldeen hani hamada', 'RSDD'),
+    ];
+
+    expect(matchMembersInDirectory(dirWithHani, 'Nour Ali RSD').status).toBe('matched');
+    expect(matchMembersInDirectory(dirWithHani, 'Basmala Husein SCOPH').status).toBe('matched');
+    expect(matchMembersInDirectory(dirWithHani, 'Abdelrahman sa3d CBSD').status).toBe('matched');
+    expect(matchMembersInDirectory(dirWithHani, 'Habiba Ahmed SCOME').status).toBe('matched');
+
+    const hanaa = matchMembersInDirectory(dirWithHani, 'Hanaa');
+    expect(hanaa.matches.some((m) => m.id === 'NVMSA-2627-064')).toBe(false);
+    expect(hanaa.matches.map((m) => m.id).sort()).toEqual(['NVMSA-2627-002', 'NVMSA-2627-048']);
+  });
 });

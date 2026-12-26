@@ -25,6 +25,50 @@ export const ORG_UNIT_ALIASES: Readonly<Record<string, string>> = {
   LGA: 'EB',
 };
 
+const KNOWN_ORG_UNIT_TOKENS = new Set<string>([
+  'SCOPH',
+  'SCORP',
+  'SCOME',
+  'SCORA',
+  'SCOPE',
+  'SCORE',
+  'CBSDD',
+  'PSDD',
+  'PNSDD',
+  'RSDD',
+  'EB',
+  ...Object.keys(ORG_UNIT_ALIASES),
+]);
+
+function extractEmbeddedOrgUnit(
+  rawQuery: string,
+  explicitUnit?: string,
+): { cleanQuery: string; orgUnitId?: string } {
+  const parts = rawQuery.split(/\s+/).filter(Boolean);
+  let extractedUnit: string | undefined;
+  const kept: string[] = [];
+
+  if (parts.length >= 2) {
+    for (const part of parts) {
+      const upper = part.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      if (upper && KNOWN_ORG_UNIT_TOKENS.has(upper)) {
+        if (!extractedUnit) {
+          extractedUnit = ORG_UNIT_ALIASES[upper] ?? upper;
+        }
+        continue;
+      }
+      kept.push(part);
+    }
+  }
+
+  const cleanQuery = kept.length > 0 ? kept.join(' ') : rawQuery;
+  const normalizedExplicit = normalizeOrgUnitAlias(explicitUnit);
+  return {
+    cleanQuery,
+    orgUnitId: normalizedExplicit ?? extractedUnit,
+  };
+}
+
 const EXACT_TOKEN_SCORE = 1.0;
 const PHONETIC_TOKEN_SCORE = 0.96;
 const CONSONANT_TOKEN_SCORE = 0.91;
@@ -387,7 +431,10 @@ export class DeterministicMemberMatcher {
     tokenCache?: Map<string, IndexedToken>,
   ): MemberResolutionItem {
     const trimmed = input.query.trim();
-    const normalizedUnit = normalizeOrgUnitAlias(input.orgUnitId);
+    const { cleanQuery, orgUnitId: normalizedUnit } = extractEmbeddedOrgUnit(
+      trimmed,
+      input.orgUnitId,
+    );
     const effectiveUnit = normalizedUnit ?? null;
 
     if (!trimmed) {
@@ -401,7 +448,7 @@ export class DeterministicMemberMatcher {
       };
     }
 
-    const lowerQuery = trimmed.toLowerCase();
+    const lowerQuery = cleanQuery.toLowerCase();
 
     // Stage 0: Exact ID or email match
     const directHits = index.filter(
@@ -429,7 +476,7 @@ export class DeterministicMemberMatcher {
     }
 
     // Stage 1: Tokenize and score pre-indexed active members
-    const queryTokens = tokenizeBilingualName(trimmed).map((t) => indexToken(t, tokenCache));
+    const queryTokens = tokenizeBilingualName(cleanQuery).map((t) => indexToken(t, tokenCache));
     if (queryTokens.length === 0) {
       return {
         query: trimmed,

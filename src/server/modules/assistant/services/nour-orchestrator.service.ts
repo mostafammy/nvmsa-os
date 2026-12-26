@@ -100,6 +100,15 @@ export class NourOrchestratorService {
           } else {
             collectedArtifacts.push(artifact);
           }
+        } else if (artifact.type === 'disambiguation') {
+          const existingIdx = collectedArtifacts.findIndex(
+            (a) => a.type === 'disambiguation',
+          );
+          if (existingIdx >= 0) {
+            collectedArtifacts[existingIdx] = artifact;
+          } else {
+            collectedArtifacts.push(artifact);
+          }
         } else if (artifact.type === 'citation') {
           const alreadyExists = collectedArtifacts.some(
             (a) =>
