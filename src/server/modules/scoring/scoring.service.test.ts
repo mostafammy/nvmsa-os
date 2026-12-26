@@ -10,7 +10,6 @@ import {
   ForbiddenError,
   NotFoundError,
   PreconditionFailedError,
-  UnauthorizedError,
   ValidationError,
 } from '../../core/errors/domain-errors';
 import { InMemoryScoringRepository } from './repositories/in-memory-scoring.repository';
@@ -348,6 +347,14 @@ describe('Scoring Engine Services End-to-End', () => {
     const aliBoardRow = leaderboard.entries.find((e) => e.memberId === 'NVMSA-2627-002');
     expect(aliBoardRow).toBeDefined();
     expect('discPointsX100' in (aliBoardRow ?? {})).toBe(false);
+
+    // Unauthenticated leaderboard returns identical public ranking without private breakdowns
+    const publicLeaderboard = await query.getLeaderboard({}, null);
+    expect(publicLeaderboard.totalEligible).toBe(2);
+    expect(publicLeaderboard.entries.find((e) => e.memberId === 'NVMSA-2627-003')).toBeUndefined();
+    expect(publicLeaderboard.entries).toEqual(leaderboard.entries);
+    expect('discPointsX100' in (publicLeaderboard.entries[0] ?? {})).toBe(false);
+    expect('behavPointsX100' in (publicLeaderboard.entries[0] ?? {})).toBe(false);
 
     // Reverse Sara's campaign entry and confirm summary drops to +600
     const campLedger = saraCard.history.find((h) => h.computedPointsX100 === 400);
@@ -817,20 +824,26 @@ describe('Scoring Engine Services End-to-End', () => {
     expect('isPrivate' in entry).toBe(false);
     expect('status' in entry).toBe(false);
 
-    // Unauthenticated rejected
-    await expect(
-      query.getPublicMemberProfile('NVMSA-2627-001', DEFAULT_SCORING_PERIOD, null),
-    ).rejects.toThrow(UnauthorizedError);
+    // Unauthenticated caller receives the same allowlisted public profile
+    const anonProfile = await query.getPublicMemberProfile(
+      'NVMSA-2627-001',
+      DEFAULT_SCORING_PERIOD,
+      null,
+    );
+    expect(anonProfile).toEqual(profile);
+    expect('email' in anonProfile.member).toBe(false);
+    expect('discPointsX100' in anonProfile.totals).toBe(false);
+    expect('behavPointsX100' in anonProfile.totals).toBe(false);
 
-    // Ineligible alumni, missing, and inactive rejected with NotFoundError
+    // Ineligible alumni, missing, and inactive rejected with NotFoundError even when unauthenticated
     await expect(
-      query.getPublicMemberProfile('NVMSA-2627-003', DEFAULT_SCORING_PERIOD, lomeActor),
+      query.getPublicMemberProfile('NVMSA-2627-003', DEFAULT_SCORING_PERIOD, null),
     ).rejects.toThrow(NotFoundError);
     await expect(
-      query.getPublicMemberProfile('DOES-NOT-EXIST', DEFAULT_SCORING_PERIOD, lomeActor),
+      query.getPublicMemberProfile('DOES-NOT-EXIST', DEFAULT_SCORING_PERIOD, null),
     ).rejects.toThrow(NotFoundError);
     await expect(
-      query.getPublicMemberProfile('NVMSA-2627-INACTIVE', DEFAULT_SCORING_PERIOD, lomeActor),
+      query.getPublicMemberProfile('NVMSA-2627-INACTIVE', DEFAULT_SCORING_PERIOD, null),
     ).rejects.toThrow(NotFoundError);
   });
 });

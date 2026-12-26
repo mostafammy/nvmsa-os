@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Award, ShieldAlert, Sparkles } from 'lucide-react';
 import { LazyMotion, MotionConfig, m } from 'motion/react';
@@ -101,6 +101,16 @@ export function ScoringShellPage() {
     enabled: Boolean(user),
     staleTime: 5 * 60 * 1000,
   });
+
+  if (tabParam === 'leaderboard') {
+    const forwarded = new URLSearchParams();
+    const unitParam = searchParams.get('unit')?.trim();
+    const periodParam = searchParams.get('period')?.trim();
+    if (unitParam) forwarded.set('unit', unitParam.toUpperCase());
+    if (periodParam) forwarded.set('period', periodParam);
+    const qs = forwarded.toString();
+    return <Navigate to={qs ? `/leaderboard?${qs}` : '/leaderboard'} replace />;
+  }
 
   if (isLoading) {
     return <ViewFallback />;

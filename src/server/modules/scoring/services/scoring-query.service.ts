@@ -150,7 +150,8 @@ export class ScoringQueryService {
     query: LeaderboardQuery,
     actor: SeatSessionUser | null,
   ): Promise<LeaderboardResponse> {
-    if (!actor) throw new UnauthorizedError('Sign in to view the leaderboard');
+    // Public read: intentionally accessible whether signed in or anonymous.
+    void actor;
     const lcPolicy = await this.readRepo.getLcPolicy();
     const activePeriod = query.period ?? lcPolicy.activeScoringPeriod;
     const offset = query.offset ?? 0;
@@ -179,7 +180,8 @@ export class ScoringQueryService {
     period: string | undefined,
     actor: SeatSessionUser | null,
   ): Promise<PublicMemberProfileResponse> {
-    if (!actor) throw new UnauthorizedError('Sign in to view member profiles');
+    // Public read: allowlisted projection is safe for anonymous callers.
+    void actor;
     const member = await this.registryRepo.findMemberById(memberId);
     if (!member || !member.isActive || !member.scoringEligible) {
       throw new NotFoundError('Eligible member profile not found');

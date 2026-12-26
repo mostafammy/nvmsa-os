@@ -672,7 +672,7 @@ export function createReadToolDefinitions(deps: {
               kind: 'event',
               id: `leaderboard-${board.period}-${input.orgUnitId ?? 'ALL'}`,
               label: `Leaderboard · ${input.orgUnitId ?? 'All Units'}`,
-              href: '/scoring?tab=scorecard',
+              href: '/leaderboard',
             },
           },
         ],

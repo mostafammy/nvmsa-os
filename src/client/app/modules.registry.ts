@@ -1,5 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Award, CalendarDays, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Award, CalendarDays, ShieldCheck, Trophy, type LucideIcon } from 'lucide-react';
 import type { SeatCapabilities } from '@shared/constants';
 import type { SeatSessionUser } from '@shared/types';
 
@@ -22,6 +22,10 @@ const LazyAdminPage = lazy(() =>
   import('../modules/admin').then((mod) => ({ default: mod.AdminPage })),
 );
 
+const LazyLeaderboardPage = lazy(() =>
+  import('../modules/scoring').then((mod) => ({ default: mod.LeaderboardPage })),
+);
+
 const LazyScoringPage = lazy(() =>
   import('../modules/scoring').then((mod) => ({ default: mod.ScoringPage })),
 );
@@ -39,6 +43,15 @@ export const OS_MODULES: readonly OsModuleDefinition[] = [
     icon: CalendarDays,
     description: 'One post a day · Cairo time',
     component: LazyCalendarPage,
+  },
+  {
+    id: 'leaderboard',
+    name: 'Leaderboard',
+    shortLabel: 'Ranks',
+    route: '/leaderboard',
+    icon: Trophy,
+    description: '26–27 Edition · Public rankings',
+    component: LazyLeaderboardPage,
   },
   {
     id: 'scoring',

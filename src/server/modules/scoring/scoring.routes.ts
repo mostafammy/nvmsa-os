@@ -251,18 +251,16 @@ export const scoringRoutes = new Hono<AppEnv>()
   )
   .get(
     '/leaderboard',
-    requireAuthenticated(),
     zValidator('query', LeaderboardQuerySchema),
     async (c) => {
       const { query } = createScoringServices(c.env.DB);
       const leaderboard = await query.getLeaderboard(c.req.valid('query'), c.get('user'));
-      c.header('Cache-Control', 'private, no-store');
+      c.header('Cache-Control', 'no-store');
       return c.json(leaderboard);
     },
   )
   .get(
     '/leaderboard/:memberId/profile',
-    requireAuthenticated(),
     zValidator('query', ScoringPeriodQuerySchema),
     async (c) => {
       const memberId = c.req.param('memberId');
@@ -272,7 +270,7 @@ export const scoringRoutes = new Hono<AppEnv>()
         c.req.valid('query').period,
         c.get('user'),
       );
-      c.header('Cache-Control', 'private, no-store');
+      c.header('Cache-Control', 'no-store');
       return c.json(profile);
     },
   )
