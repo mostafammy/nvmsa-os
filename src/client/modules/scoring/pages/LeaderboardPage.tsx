@@ -25,6 +25,7 @@ export function LeaderboardPage() {
 
   const userId = user?.id ?? 'anon';
   const unitFilter = (searchParams.get('unit') ?? '').trim().toUpperCase();
+  const periodParam = searchParams.get('period')?.trim() || undefined;
 
   const updateUnitFilter = (raw: string) => {
     const normalized = raw.trim().toUpperCase();
@@ -38,8 +39,8 @@ export function LeaderboardPage() {
   };
 
   const leaderboardQuery = useQuery({
-    queryKey: scoringKeys.leaderboard(userId, unitFilter || undefined),
-    queryFn: () => fetchLeaderboard({ orgUnitId: unitFilter || undefined }),
+    queryKey: scoringKeys.leaderboard(userId, unitFilter || undefined, periodParam),
+    queryFn: () => fetchLeaderboard({ orgUnitId: unitFilter || undefined, period: periodParam }),
   });
 
   const handleCopyLink = async () => {
@@ -67,7 +68,8 @@ export function LeaderboardPage() {
                   Eligible Leaderboard ({leaderboardQuery.data?.totalEligible ?? 0})
                 </h2>
                 <p className="mt-1 text-[13px] text-muted">
-                  Private Pillar 4 &amp; 5 breakdowns are strictly excluded from public rankings.
+                  {leaderboardQuery.data?.period ? `${leaderboardQuery.data.period} · ` : ''}Private
+                  Pillar 4 &amp; 5 breakdowns are strictly excluded from public rankings.
                 </p>
               </div>
             </div>
@@ -149,6 +151,7 @@ export function LeaderboardPage() {
           onClose={() => setProfileOpen(false)}
           originElement={selectedOrigin}
           currentMemberId={user?.memberId ?? null}
+          period={periodParam}
         />
       </MotionConfig>
     </LazyMotion>

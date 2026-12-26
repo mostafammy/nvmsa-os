@@ -24,6 +24,7 @@ interface MemberProfileModalProps {
   onClose: () => void;
   originElement?: HTMLElement | null;
   currentMemberId?: string | null;
+  period?: string;
 }
 
 export function MemberProfileModal({
@@ -32,6 +33,7 @@ export function MemberProfileModal({
   onClose,
   originElement,
   currentMemberId,
+  period: requestedPeriod,
 }: MemberProfileModalProps) {
   const { user } = useSession();
   const userId = user?.id ?? 'anon';
@@ -45,14 +47,14 @@ export function MemberProfileModal({
   );
 
   const fullQuery = useQuery({
-    queryKey: scoringKeys.memberScorecard(userId, memberId),
-    queryFn: () => fetchMemberScorecard(memberId),
+    queryKey: scoringKeys.memberScorecard(userId, memberId, requestedPeriod),
+    queryFn: () => fetchMemberScorecard(memberId, requestedPeriod),
     enabled: open && Boolean(entry) && canViewFull,
   });
 
   const publicQuery = useQuery({
-    queryKey: scoringKeys.publicProfile(userId, memberId),
-    queryFn: () => fetchPublicMemberProfile(memberId),
+    queryKey: scoringKeys.publicProfile(userId, memberId, requestedPeriod),
+    queryFn: () => fetchPublicMemberProfile(memberId, requestedPeriod),
     enabled: open && Boolean(entry) && !canViewFull,
   });
 

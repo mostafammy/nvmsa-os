@@ -150,28 +150,178 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
       approvedEntryCount: 2,
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
-    vi.spyOn(D1ScoringRepository.prototype, 'listMemberLedger').mockResolvedValue([]);
+    const ledgerSpy = vi
+      .spyOn(D1ScoringRepository.prototype, 'listMemberLedger')
+      .mockResolvedValue([
+        {
+          id: 'l-approved-public',
+          eventId: 'ev-1',
+          eventTitle: 'Public Workshop',
+          memberId: 'NVMSA-2627-001',
+          ruleId: 'r-1',
+          ruleCode: 'MGR_WORKSHOP',
+          category: 'Workshop',
+          roleName: 'Coordinator',
+          level: 'LOCAL',
+          pillar: 'MANAGERIAL',
+          entryType: 'STANDARD',
+          modifier: 'NONE',
+          computedPointsX100: 600,
+          status: 'APPROVED',
+          isPrivate: false,
+          proofUrl: 'https://example.com/secret-proof',
+          notes: 'Internal reviewer note',
+          reversedEntryId: null,
+          scoringPeriod: '2026-2027',
+          submittedById: 'u-1',
+          reviewedById: 'u-2',
+          reviewedAt: '2026-01-01T00:00:00.000Z',
+          streakMilestoneKey: null,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'l-private',
+          eventId: null,
+          eventTitle: 'Private Discipline',
+          memberId: 'NVMSA-2627-001',
+          ruleId: 'r-2',
+          ruleCode: 'DISC_LATE',
+          category: 'Discipline',
+          roleName: 'Penalty',
+          level: 'LOCAL',
+          pillar: 'DISCIPLINE',
+          entryType: 'DIRECT',
+          modifier: 'NONE',
+          computedPointsX100: -100,
+          status: 'APPROVED',
+          isPrivate: true,
+          proofUrl: 'https://example.com/private-proof',
+          notes: 'Private HR note',
+          reversedEntryId: null,
+          scoringPeriod: '2026-2027',
+          submittedById: 'u-2',
+          reviewedById: 'u-2',
+          reviewedAt: '2026-01-02T00:00:00.000Z',
+          streakMilestoneKey: null,
+          createdAt: '2026-01-02T00:00:00.000Z',
+        },
+        {
+          id: 'l-pending',
+          eventId: null,
+          eventTitle: 'Pending Claim',
+          memberId: 'NVMSA-2627-001',
+          ruleId: 'r-1',
+          ruleCode: 'MGR_WORKSHOP',
+          category: 'Workshop',
+          roleName: 'Speaker',
+          level: 'LOCAL',
+          pillar: 'MANAGERIAL',
+          entryType: 'CLAIM',
+          modifier: 'NONE',
+          computedPointsX100: 300,
+          status: 'PENDING',
+          isPrivate: false,
+          proofUrl: 'https://example.com/pending-proof',
+          notes: 'Unverified note',
+          reversedEntryId: null,
+          scoringPeriod: '2026-2027',
+          submittedById: 'u-1',
+          reviewedById: null,
+          reviewedAt: null,
+          streakMilestoneKey: null,
+          createdAt: '2026-01-03T00:00:00.000Z',
+        },
+      ]);
     vi.spyOn(D1ScoringRepository.prototype, 'computeEligibleRank').mockResolvedValue({
       rank: 1,
       eligibleCount: 1,
     });
 
     const res = await app.request(
-      '/api/v1/scoring/leaderboard/NVMSA-2627-001/profile',
+      '/api/v1/scoring/leaderboard/NVMSA-2627-001/profile?period=2025-2026',
       { method: 'GET' },
       MOCK_ENV,
     );
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(ledgerSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memberId: 'NVMSA-2627-001',
+        period: '2025-2026',
+        includePrivate: false,
+        onlyApproved: true,
+      }),
+    );
     const body = (await res.json()) as {
+      period: string;
       member: Record<string, unknown>;
       totals: Record<string, unknown>;
+      history: Array<Record<string, unknown>>;
       activeTotalX100: number;
     };
+    expect(body.period).toBe('2025-2026');
     expect(body.activeTotalX100).toBe(550);
     expect('email' in body.member).toBe(false);
     expect('discPointsX100' in body.totals).toBe(false);
     expect('behavPointsX100' in body.totals).toBe(false);
+    expect('rawTotalX100' in body.totals).toBe(false);
+    expect('weightedTotalX100' in body.totals).toBe(false);
+    expect(body.history).toHaveLength(1);
+    const entry = body.history[0]!;
+    expect(entry.id).toBe('l-approved-public');
+    expect('proofUrl' in entry).toBe(false);
+    expect('notes' in entry).toBe(false);
+    expect('isPrivate' in entry).toBe(false);
+    expect('status' in entry).toBe(false);
+  });
+
+  it('returns 404 for alumni, inactive, missing, and encoded unknown IDs on public profile route', async () => {
+    const memberMap = new Map([
+      [
+        'NVMSA-2627-ALUMNI',
+        {
+          id: 'NVMSA-2627-ALUMNI',
+          fullName: 'Omar Alumni',
+          normalizedName: 'omar alumni',
+          email: 'omar@nvmsa.us',
+          orgUnitId: 'SCOME',
+          membershipStatus: 'ALUMNI' as const,
+          scoringEligible: false,
+          isActive: true,
+          searchAliasesJson: '[]',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      [
+        'NVMSA-2627-INACTIVE',
+        {
+          id: 'NVMSA-2627-INACTIVE',
+          fullName: 'Lina Inactive',
+          normalizedName: 'lina inactive',
+          email: 'lina@nvmsa.us',
+          orgUnitId: 'SCOME',
+          membershipStatus: 'ACTIVE' as const,
+          scoringEligible: true,
+          isActive: false,
+          searchAliasesJson: '[]',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    ]);
+    vi.spyOn(D1ScoringRepository.prototype, 'findMemberById').mockImplementation(
+      async (id) => memberMap.get(id) ?? null,
+    );
+
+    for (const id of ['NVMSA-2627-ALUMNI', 'NVMSA-2627-INACTIVE', 'DOES-NOT-EXIST', '%25ZZ']) {
+      const res = await app.request(
+        `/api/v1/scoring/leaderboard/${id}/profile`,
+        { method: 'GET' },
+        MOCK_ENV,
+      );
+      expect(res.status, id).toBe(404);
+    }
   });
 
   it('redirects /scoring and /scoring/* to /nvmsaOs/scoring*', async () => {
