@@ -954,4 +954,47 @@ describe('Nour Assistant Security, Redaction & Proposal Lifecycle', () => {
     const savedMsg = proposalRepo.messages.find((m) => m.role === 'assistant');
     expect(savedMsg?.contentText).toBe(textDeltas);
   });
+
+  it('emits a redacted disambiguation artifact for ambiguous batch searches and none for exact matches', async () => {
+    const { tools } = setup();
+    const searchTool = tools.find((t) => t.name === 'search_members')!;
+
+    const ambiguousRes = await searchTool.execute(
+      { queries: [{ query: 'Mariam' }, { query: 'Mariam Khaled' }] } as never,
+      {
+        actor: secGen,
+        requestId: 'req-disambig-1',
+        onStatus: () => undefined,
+        onArtifact: () => undefined,
+        dedupeCache: new Map(),
+      },
+    );
+    const disambigArtifact = (ambiguousRes.uiArtifacts ?? []).find(
+      (a) => a.type === 'disambiguation',
+    );
+    expect(disambigArtifact).toBeDefined();
+    if (disambigArtifact?.type === 'disambiguation') {
+      expect(disambigArtifact.disambiguation.groups).toHaveLength(1);
+      expect(disambigArtifact.disambiguation.groups[0]?.query).toBe('Mariam');
+      expect(disambigArtifact.disambiguation.groups[0]?.candidates).toHaveLength(2);
+      // Ensure candidate objects never leak emails
+      for (const c of disambigArtifact.disambiguation.groups[0]!.candidates) {
+        expect(Object.keys(c)).not.toContain('email');
+      }
+    }
+
+    const exactRes = await searchTool.execute(
+      { queries: [{ query: 'Mariam Khaled' }] } as never,
+      {
+        actor: secGen,
+        requestId: 'req-disambig-2',
+        onStatus: () => undefined,
+        onArtifact: () => undefined,
+        dedupeCache: new Map(),
+      },
+    );
+    expect(
+      (exactRes.uiArtifacts ?? []).some((a) => a.type === 'disambiguation'),
+    ).toBe(false);
+  });
 });
