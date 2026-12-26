@@ -1,0 +1,260 @@
+import { zValidator } from '@hono/zod-validator';
+import { Hono } from 'hono';
+import { AssistantChatInputSchema, ConfirmProposalInputSchema } from '@shared/schemas';
+import type { AssistantStreamEvent } from '@shared/types';
+import type { AppEnv, Env } from '../../core/config/env';
+import { createDb } from '../../core/db/client';
+import { requireAuthenticated } from '../../core/middleware/require-role';
+import { requireSameOrigin } from '../../core/middleware/security-headers';
+import {
+  createAiDuplicateAdjudicatorFromEnv,
+  D1ScoringRepository,
+  defaultScoringPolicy,
+  HybridDuplicateAwardGuard,
+  ScoringApprovalService,
+  ScoringAuditService,
+  ScoringDisciplineService,
+  ScoringQueryService,
+} from '../scoring';
+import { VercelAiGeminiRunner } from './adapters/vercel-ai-gemini.adapter';
+import { D1AssistantProposalRepository } from './repositories/assistant-proposal.repository';
+import { NourOrchestratorService } from './services/nour-orchestrator.service';
+import { ProposalExecutionService } from './services/proposal-execution.service';
+import { ProposalPreparationService } from './services/proposal-preparation.service';
+import {
+  createAiMemberResolverFromEnv,
+  MemberResolutionPipeline,
+} from './tools/member-resolution';
+import { createPrepareScoreChangeTool } from './tools/prepare-score-change.tool';
+import { createReadToolDefinitions } from './tools/tool-registry';
+
+function createAssistantContainer(env: Env) {
+  const db = createDb(env.DB);
+  const scoringRepo = new D1ScoringRepository(db, env.DB);
+  const proposalRepo = new D1AssistantProposalRepository(db, env.DB);
+  const queryService = new ScoringQueryService(
+    scoringRepo,
+    scoringRepo,
+    scoringRepo,
+    scoringRepo,
+    defaultScoringPolicy,
+  );
+  const auditService = new ScoringAuditService(scoringRepo, defaultScoringPolicy);
+  const disciplineService = new ScoringDisciplineService(
+    scoringRepo,
+    scoringRepo,
+    scoringRepo,
+    scoringRepo,
+    defaultScoringPolicy,
+  );
+  const approvalService = new ScoringApprovalService(
+    scoringRepo,
+    scoringRepo,
+    scoringRepo,
+    disciplineService,
+    defaultScoringPolicy,
+  );
+  const duplicateGuard = new HybridDuplicateAwardGuard(
+    undefined,
+    createAiDuplicateAdjudicatorFromEnv(env),
+  );
+  const prepService = new ProposalPreparationService(
+    proposalRepo,
+    scoringRepo,
+    scoringRepo,
+    scoringRepo,
+    undefined,
+    undefined,
+    duplicateGuard,
+  );
+  const execService = new ProposalExecutionService(
+    proposalRepo,
+    scoringRepo,
+    scoringRepo,
+    approvalService,
+    disciplineService,
+    undefined,
+    scoringRepo.supportsAtomicProposalClaim,
+  );
+
+  return {
+    scoringRepo,
+    proposalRepo,
+    queryService,
+    auditService,
+    approvalService,
+    prepService,
+    execService,
+  };
+}
+
+function encodeSse(event: AssistantStreamEvent): string {
+  return `data: ${JSON.stringify(event)}\n\n`;
+}
+
+export const assistantRoutes = new Hono<AppEnv>()
+  .post(
+    '/chat',
+    requireAuthenticated(),
+    zValidator('json', AssistantChatInputSchema),
+    async (c) => {
+      const actor = c.get('user')!;
+      const input = c.req.valid('json');
+      const requestId = c.get('requestId');
+      const apiKey = c.env.GEMINI_API_KEY?.trim();
+
+      if (!apiKey) {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                encodeSse({
+                  type: 'error',
+                  code: 'ASSISTANT_NOT_CONFIGURED',
+                  message:
+                    'Nour is not configured yet (missing GEMINI_API_KEY secret). Manual scoring controls remain available.',
+                }),
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      }
+
+      const {
+        scoringRepo,
+        proposalRepo,
+        queryService,
+        auditService,
+        approvalService,
+        prepService,
+      } = createAssistantContainer(c.env);
+      const llmRunner = new VercelAiGeminiRunner({
+        apiKey,
+        modelId: c.env.GEMINI_MODEL_ID,
+        aiGatewayBaseUrl: c.env.AI_GATEWAY_BASE_URL,
+      });
+      const memberResolver = new MemberResolutionPipeline(
+        undefined,
+        createAiMemberResolverFromEnv(c.env),
+      );
+      const tools = [
+        ...createReadToolDefinitions({
+          queryService,
+          auditService,
+          approvalService,
+          memberResolver,
+        }),
+        createPrepareScoreChangeTool(prepService),
+      ];
+      const orchestrator = new NourOrchestratorService(
+        llmRunner,
+        tools,
+        proposalRepo,
+        undefined,
+        async () => (await scoringRepo.getLcPolicy()).activeScoringPeriod,
+      );
+
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          const emit = (event: AssistantStreamEvent) => {
+            try {
+              controller.enqueue(encoder.encode(encodeSse(event)));
+            } catch {
+              // Client disconnected
+            }
+          };
+          try {
+            await orchestrator.runChatTurn(input, actor, requestId, emit, c.req.raw.signal);
+          } finally {
+            try {
+              controller.close();
+            } catch {
+              // Already closed
+            }
+          }
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    },
+  )
+  .post(
+    '/proposals/:id/confirm',
+    requireAuthenticated(),
+    requireSameOrigin(),
+    zValidator('json', ConfirmProposalInputSchema),
+    async (c) => {
+      const proposalId = c.req.param('id');
+      const body = c.req.valid('json');
+      const { execService } = createAssistantContainer(c.env);
+      const rawKey = c.req.header('idempotency-key')?.trim();
+      const proposal = await execService.confirmProposal(
+        proposalId,
+        c.get('user'),
+        {
+          requestId: c.get('requestId'),
+          idempotencyKey: rawKey || undefined,
+          routeKey: `POST /assistant/proposals/${proposalId}/confirm`,
+        },
+        body?.reason,
+      );
+      c.set('telemetryOutcome', 'committed');
+      c.header('Cache-Control', 'private, no-store');
+      return c.json({ proposal });
+    },
+  )
+  .post(
+    '/proposals/:id/cancel',
+    requireAuthenticated(),
+    requireSameOrigin(),
+    async (c) => {
+      const proposalId = c.req.param('id');
+      const { execService } = createAssistantContainer(c.env);
+      const proposal = await execService.cancelProposal(proposalId, c.get('user'));
+      c.header('Cache-Control', 'private, no-store');
+      return c.json({ proposal });
+    },
+  )
+  .get('/threads', requireAuthenticated(), async (c) => {
+    const actor = c.get('user')!;
+    const { proposalRepo } = createAssistantContainer(c.env);
+    const threads = await proposalRepo.listThreadsForUser(actor.id, 20);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ threads });
+  })
+  .get('/threads/:id/messages', requireAuthenticated(), async (c) => {
+    const actor = c.get('user')!;
+    const threadId = c.req.param('id');
+    const { proposalRepo } = createAssistantContainer(c.env);
+    const thread = await proposalRepo.findThreadById(threadId);
+    if (!thread || thread.userId !== actor.id) {
+      return c.json({ error: 'Thread not found' }, 404);
+    }
+    const messages = await proposalRepo.listMessagesForThread(threadId, 40);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ thread, messages });
+  })
+  .delete('/threads/:id', requireAuthenticated(), async (c) => {
+    const actor = c.get('user')!;
+    const { proposalRepo } = createAssistantContainer(c.env);
+    const deleted = await proposalRepo.deleteThreadForUser(c.req.param('id'), actor.id);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ deleted });
+  });
