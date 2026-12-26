@@ -272,6 +272,23 @@ describe('ReconciliationChain', () => {
     expect(outcomes[1]!.kind).toBe('BATCH_DUPLICATE');
     expect(outcomes[1]!.matchedMember?.id).toBe('NVMSA-2627-001');
   });
+
+  it('flags cross-key DB matches to the same existing member within a batch as BATCH_DUPLICATE', async () => {
+    const chain = new ReconciliationChain();
+    const outcomes = await chain.reconcileBatch(
+      [
+        makeCandidate({ fullName: 'عمر طارق علي', orgUnitId: 'SCOPE' }),
+        makeCandidate({ fullName: 'Omar T. A.', email: 'omar.tarek@nvmsa.org' }),
+      ],
+      DIRECTORY,
+    );
+
+    expect(outcomes[0]!.kind).toBe('MATCHED');
+    expect(outcomes[0]!.matchedMember?.id).toBe('NVMSA-2627-002');
+    expect(outcomes[1]!.kind).toBe('BATCH_DUPLICATE');
+    expect(outcomes[1]!.matchedMember?.id).toBe('NVMSA-2627-002');
+    expect(outcomes[1]!.reasons.join(' ')).toContain('NVMSA-2627-002');
+  });
 });
 
 describe('HybridAiMemberAliasGenerator', () => {

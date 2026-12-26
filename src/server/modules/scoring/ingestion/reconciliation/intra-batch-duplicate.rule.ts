@@ -19,9 +19,11 @@ function describeEntry(entry: ReconciliationEntry): string {
 function collectDuplicateReasons(
   entry: ReconciliationEntry,
   context: ReconciliationContext,
+  seenMatchedMemberIds: ReadonlyMap<string, string>,
   normId: string,
   normEmail: string,
   normName: string,
+  matchedMemberIdKey: string,
 ): string[] {
   const reasons: string[] = [];
 
@@ -29,6 +31,15 @@ function collectDuplicateReasons(
     const first = context.seenBatchIds.get(normId);
     if (first) {
       reasons.push(`Duplicate member ID "${normId}" within batch (first seen at ${first}).`);
+    }
+  }
+
+  if (matchedMemberIdKey && (matchedMemberIdKey !== normId || !context.seenBatchIds.has(normId))) {
+    const first = seenMatchedMemberIds.get(matchedMemberIdKey);
+    if (first) {
+      reasons.push(
+        `Duplicate resolved member "${entry.outcome.matchedMember!.id}" within batch (first matched at ${first}).`,
+      );
     }
   }
 
@@ -52,9 +63,9 @@ function collectDuplicateReasons(
 }
 
 /**
- * Detects duplicate IDs, normalized emails, and normalized full names within a single batch.
- * Tracks seen keys across all rows so later rows are flagged as BATCH_DUPLICATE even when
- * the first occurrence was NEW.
+ * Detects duplicate IDs, resolved directory member IDs, normalized emails, and normalized
+ * full names within a single batch. Tracks seen keys across all rows so later rows are
+ * flagged as BATCH_DUPLICATE even when the first occurrence was NEW or matched via a different key.
  */
 export class IntraBatchDuplicateRule implements IReconciliationRule {
   readonly name = 'intra-batch-duplicate';
@@ -63,6 +74,8 @@ export class IntraBatchDuplicateRule implements IReconciliationRule {
     entries: ReconciliationEntry[],
     context: ReconciliationContext,
   ): Promise<void> {
+    const seenMatchedMemberIds = new Map<string, string>();
+
     for (const entry of entries) {
       const label = describeEntry(entry);
       const normId = entry.candidate.id?.trim().toUpperCase() ?? '';
@@ -70,13 +83,19 @@ export class IntraBatchDuplicateRule implements IReconciliationRule {
       const normEmail = rawEmail ? validateAndSuggestEmail(rawEmail).normalized : '';
       const rawName = entry.candidate.fullName?.trim() ?? '';
       const normName = rawName ? normalizeIdentityName(rawName) : '';
+      const matchedMemberIdKey =
+        entry.outcome.kind === 'MATCHED' && entry.outcome.matchedMember
+          ? entry.outcome.matchedMember.id.trim().toUpperCase()
+          : '';
 
       const duplicateReasons = collectDuplicateReasons(
         entry,
         context,
+        seenMatchedMemberIds,
         normId,
         normEmail,
         normName,
+        matchedMemberIdKey,
       );
 
       if (duplicateReasons.length > 0) {
@@ -94,6 +113,9 @@ export class IntraBatchDuplicateRule implements IReconciliationRule {
 
       if (normId && !context.seenBatchIds.has(normId)) {
         context.seenBatchIds.set(normId, label);
+      }
+      if (matchedMemberIdKey && !seenMatchedMemberIds.has(matchedMemberIdKey)) {
+        seenMatchedMemberIds.set(matchedMemberIdKey, label);
       }
       if (normEmail && !context.seenBatchEmails.has(normEmail)) {
         context.seenBatchEmails.set(normEmail, label);
