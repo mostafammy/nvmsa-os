@@ -1,0 +1,17 @@
+export { scoringRoutes } from './scoring.routes';
+export { ScoringSubmissionService } from './services/scoring-submission.service';
+export { ScoringApprovalService } from './services/scoring-approval.service';
+export { ScoringAuditService } from './services/scoring-audit.service';
+export { ScoringDisciplineService } from './services/scoring-discipline.service';
+export { ScoringQueryService } from './services/scoring-query.service';
+export { ScoringRegistryService } from './services/scoring-registry.service';
+export { defaultScoringPolicy, type ScoringPolicy } from './scoring.policy';
+export { D1ScoringRepository } from './repositories/d1-scoring.repository';
+export { InMemoryScoringRepository } from './repositories/in-memory-scoring.repository';
+export * from './repositories/scoring.repository.types';
+export * from './policies/duplicate-award.policy';
+export * from './policies/ai-duplicate-adjudicator.port';
+export * from './policies/hybrid-duplicate-guard.service';
+export * from './policies/ai-adjudicators/gemini-duplicate.adjudicator';
+export * from './policies/ai-adjudicators/groq-duplicate.adjudicator';
+export * from './policies/ai-adjudicators/duplicate-adjudicator.factory';

@@ -1,0 +1,243 @@
+import {
+  INELIGIBLE_MEMBERSHIP_STATUSES,
+  resolveCanonicalOrgUnitId,
+} from '@shared/constants';
+import {
+  normalizeArabicEnglishName,
+  parseSearchAliasesJson,
+  serializeSearchAliases,
+} from '@shared/domain/scoring';
+import type {
+  ImportMembersInput,
+  ImportMembersResult,
+  ScoringMemberView,
+  SeatSessionUser,
+  UpdateScoringMemberInput,
+} from '@shared/types';
+import {
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from '../../../core/errors/domain-errors';
+import { projectMember } from '../scoring.projectors';
+import { defaultScoringPolicy, type ScoringPolicy } from '../scoring.policy';
+import {
+  DeterministicMemberAliasGenerator,
+  type IMemberAliasGenerator,
+} from '../ports/member-alias-generator.port';
+import type {
+  IMemberRegistryRepository,
+  IScoringReadRepository,
+  UpsertMemberRecord,
+} from '../repositories/scoring.repository.types';
+
+export class ScoringRegistryService {
+  constructor(
+    private readonly readRepo: IScoringReadRepository,
+    private readonly registryRepo: IMemberRegistryRepository,
+    private readonly policy: ScoringPolicy = defaultScoringPolicy,
+    private readonly clock: () => Date = () => new Date(),
+    private readonly aliasGenerator: IMemberAliasGenerator = new DeterministicMemberAliasGenerator(),
+  ) {}
+
+  private assertManager(actor: SeatSessionUser | null, reason?: string): SeatSessionUser {
+    if (!actor) throw new UnauthorizedError('Sign in to manage the scoring registry');
+    if (!this.policy.canManageRegistry(actor)) {
+      throw new ForbiddenError('Missing capability: canManageScoringRegistry');
+    }
+    if (this.policy.requiresSuperAdminReason(actor) && (!reason || reason.trim().length < 3)) {
+      throw new ValidationError('A reason (at least 3 characters) is required for platform actions');
+    }
+    return actor;
+  }
+
+  async listMembers(actor: SeatSessionUser | null): Promise<ScoringMemberView[]> {
+    this.assertManager(actor, 'read');
+    const rows = await this.registryRepo.listMembers({ includeInactive: true, limit: 500 });
+    return rows.map(projectMember);
+  }
+
+  async importMembers(
+    input: ImportMembersInput,
+    actor: SeatSessionUser | null,
+    requestId = 'unknown',
+  ): Promise<ImportMembersResult> {
+    const validActor = this.assertManager(actor, input.reason);
+    const activeUnits = new Set((await this.readRepo.listOrgUnits()).map((u) => u.id));
+    const existingRows = await this.registryRepo.findMembersByIds(input.members.map((m) => m.id));
+    const existingIds = new Set(existingRows.map((m) => m.id));
+
+    const errors: ImportMembersResult['errors'] = [];
+    const seenIds = new Set<string>();
+    const seenEmails = new Set<string>();
+    const nowIso = this.clock().toISOString();
+    const toUpsert: UpsertMemberRecord[] = [];
+    let toCreate = 0;
+    let toUpdate = 0;
+
+    for (let i = 0; i < input.members.length; i += 1) {
+      const m = input.members[i];
+      if (!m) continue;
+      const email = m.email.trim().toLowerCase();
+      const canonicalOrgUnitId = resolveCanonicalOrgUnitId(m.orgUnitId);
+
+      if (!activeUnits.has(canonicalOrgUnitId)) {
+        errors.push({
+          index: i,
+          memberId: m.id,
+          message: `Unknown or inactive org unit "${canonicalOrgUnitId}"`,
+        });
+        continue;
+      }
+      if (seenIds.has(m.id)) {
+        errors.push({ index: i, memberId: m.id, message: `Duplicate member ID "${m.id}" in payload` });
+        continue;
+      }
+      if (seenEmails.has(email)) {
+        errors.push({ index: i, memberId: m.id, message: `Duplicate email "${email}" in payload` });
+        continue;
+      }
+      seenIds.add(m.id);
+      seenEmails.add(email);
+
+      if (existingIds.has(m.id)) toUpdate += 1;
+      else toCreate += 1;
+
+      const defaultEligible = !INELIGIBLE_MEMBERSHIP_STATUSES.includes(m.membershipStatus);
+      toUpsert.push({
+        id: m.id,
+        fullName: m.fullName,
+        normalizedName: normalizeArabicEnglishName(m.fullName),
+        searchAliasesJson: '[]',
+        email,
+        orgUnitId: canonicalOrgUnitId,
+        membershipStatus: m.membershipStatus,
+        scoringEligible: m.scoringEligible ?? defaultEligible,
+        isActive: m.isActive ?? true,
+        nowIso,
+      });
+    }
+
+    if (input.dryRun || errors.length > 0) {
+      return {
+        dryRun: input.dryRun,
+        totalReceived: input.members.length,
+        toCreate,
+        toUpdate,
+        errors,
+      };
+    }
+
+    const existingById = new Map(existingRows.map((row) => [row.id, row]));
+    const providedById = new Map(input.members.map((m) => [m.id, m.searchAliases]));
+    const aliasesMap = await this.aliasGenerator.generateAliasesBatch(
+      toUpsert.map((row) => ({
+        id: row.id,
+        fullName: row.fullName,
+        existingAliases: [
+          ...parseSearchAliasesJson(existingById.get(row.id)?.searchAliasesJson),
+          ...(providedById.get(row.id) ?? []),
+        ],
+      })),
+    );
+    const enrichedToUpsert: UpsertMemberRecord[] = toUpsert.map((row) => ({
+      ...row,
+      searchAliasesJson: serializeSearchAliases(aliasesMap.get(row.id) ?? []),
+    }));
+
+    const result = await this.registryRepo.upsertMembersAtomic(enrichedToUpsert, {
+      id: crypto.randomUUID(),
+      entityType: 'MEMBER',
+      entityId: 'BULK_IMPORT',
+      actorId: validActor.id,
+      actorSeat: validActor.seatCode,
+      actorRole: validActor.tier,
+      action: 'IMPORT_MEMBERS',
+      diffJson: JSON.stringify({
+        totalReceived: input.members.length,
+        toCreate,
+        toUpdate,
+        reason: input.reason ?? null,
+      }),
+      requestId,
+      createdAt: nowIso,
+    });
+
+    return {
+      dryRun: false,
+      totalReceived: input.members.length,
+      toCreate: result.created,
+      toUpdate: result.updated,
+      errors: [],
+    };
+  }
+
+  async updateMember(
+    memberId: string,
+    input: UpdateScoringMemberInput,
+    actor: SeatSessionUser | null,
+    requestId = 'unknown',
+  ): Promise<ScoringMemberView> {
+    const validActor = this.assertManager(actor, input.reason);
+    const existing = await this.registryRepo.findMemberById(memberId);
+    if (!existing) throw new NotFoundError(`Member "${memberId}" not found`);
+
+    const canonicalOrgUnitId = input.orgUnitId
+      ? resolveCanonicalOrgUnitId(input.orgUnitId)
+      : undefined;
+
+    if (canonicalOrgUnitId) {
+      const unit = await this.readRepo.findOrgUnitById(canonicalOrgUnitId);
+      if (!unit || !unit.isActive) {
+        throw new ValidationError(
+          `Organization unit "${canonicalOrgUnitId}" is invalid or inactive`,
+        );
+      }
+    }
+
+    const nowIso = this.clock().toISOString();
+    const shouldRefreshAliases = input.fullName !== undefined || input.searchAliases !== undefined;
+    const nextFullName = input.fullName ?? existing.fullName;
+    const mergedExtraAliases =
+      input.searchAliases !== undefined
+        ? input.searchAliases
+        : parseSearchAliasesJson(existing.searchAliasesJson);
+    const nextAliasesJson = shouldRefreshAliases
+      ? serializeSearchAliases(
+          await this.aliasGenerator.generateAliases(nextFullName, mergedExtraAliases),
+        )
+      : undefined;
+
+    const patch = {
+      ...(input.fullName !== undefined
+        ? {
+            fullName: input.fullName,
+            normalizedName: normalizeArabicEnglishName(input.fullName),
+          }
+        : {}),
+      ...(nextAliasesJson !== undefined ? { searchAliasesJson: nextAliasesJson } : {}),
+      ...(input.email !== undefined ? { email: input.email.trim().toLowerCase() } : {}),
+      ...(canonicalOrgUnitId !== undefined ? { orgUnitId: canonicalOrgUnitId } : {}),
+      ...(input.membershipStatus !== undefined ? { membershipStatus: input.membershipStatus } : {}),
+      ...(input.scoringEligible !== undefined ? { scoringEligible: input.scoringEligible } : {}),
+      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      updatedAt: nowIso,
+    };
+
+    const updated = await this.registryRepo.updateMemberAtomic(memberId, patch, {
+      id: crypto.randomUUID(),
+      entityType: 'MEMBER',
+      entityId: memberId,
+      actorId: validActor.id,
+      actorSeat: validActor.seatCode,
+      actorRole: validActor.tier,
+      action: 'UPDATE_MEMBER',
+      diffJson: JSON.stringify({ before: existing, after: patch, reason: input.reason ?? null }),
+      requestId,
+      createdAt: nowIso,
+    });
+
+    return projectMember(updated);
+  }
+}
