@@ -1,5 +1,11 @@
 import type { Transition } from 'motion/react';
 
+export const MOTION_EASE = {
+  ui: [0.2, 0.8, 0.2, 1] as [number, number, number, number],
+  enter: [0.22, 1, 0.36, 1] as [number, number, number, number],
+  exit: [0.4, 0, 0.2, 1] as [number, number, number, number],
+};
+
 export const MOTION_SPRINGS = {
   snappy: {
     type: 'spring',
