@@ -52,3 +52,28 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
 };
+
+/**
+ * Strict CSRF guard for sensitive confirmation endpoints.
+ * Fails closed unless a verified same-origin Origin header or Sec-Fetch-Site: same-origin is present.
+ */
+export const requireSameOrigin = (): MiddlewareHandler<AppEnv> => async (c, next) => {
+  const originHeader = c.req.header('origin');
+  const fetchSite = c.req.header('sec-fetch-site');
+  const allowedOrigins = resolveExpectedOrigins(c.req.url, c.env.BETTER_AUTH_URL);
+
+  if (originHeader) {
+    if (!allowedOrigins.has(originHeader)) {
+      throw new ForbiddenError('Cross-origin confirmation rejected');
+    }
+    await next();
+    return;
+  }
+
+  if (fetchSite === 'same-origin') {
+    await next();
+    return;
+  }
+
+  throw new ForbiddenError('Missing same-origin verification header');
+};
