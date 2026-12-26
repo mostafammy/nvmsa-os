@@ -279,9 +279,10 @@ function buildAnalyzeItem(params: {
 
   const validated = validateCandidateFields({ candidate, matchedMember, activeOrgUnits });
   const membershipStatus = candidate.membershipStatus ?? matchedMember?.membershipStatus ?? 'ACTIVE';
-  const scoringEligible = matchedMember
-    ? matchedMember.scoringEligible
-    : !INELIGIBLE_MEMBERSHIP_STATUSES.includes(membershipStatus);
+  const scoringEligible =
+    matchedMember && membershipStatus === matchedMember.membershipStatus
+      ? matchedMember.scoringEligible
+      : !INELIGIBLE_MEMBERSHIP_STATUSES.includes(membershipStatus);
 
   const existingAliases = matchedMember
     ? parseSearchAliasesJson(matchedMember.searchAliasesJson)
@@ -464,6 +465,13 @@ function planUpdateUpsert(
   ctx.seenUpdateTargets.add(existing.id);
   ctx.claimedEmails.set(fields.email, existing.id);
 
+  const scoringEligible =
+    decision.scoringEligible !== undefined
+      ? decision.scoringEligible
+      : decision.membershipStatus !== existing.membershipStatus
+        ? !INELIGIBLE_MEMBERSHIP_STATUSES.includes(decision.membershipStatus)
+        : existing.scoringEligible;
+
   return {
     id: existing.id,
     fullName: fields.fullName,
@@ -472,7 +480,7 @@ function planUpdateUpsert(
     email: fields.email,
     orgUnitId: fields.orgUnitId,
     membershipStatus: decision.membershipStatus,
-    scoringEligible: decision.scoringEligible ?? existing.scoringEligible,
+    scoringEligible,
     isActive: existing.isActive,
     nowIso: ctx.nowIso,
   };

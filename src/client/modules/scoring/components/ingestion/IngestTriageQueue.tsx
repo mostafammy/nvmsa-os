@@ -45,7 +45,21 @@ const BUCKET_FILTERS: readonly { id: BucketFilter; label: string }[] = [
   { id: 'ALL', label: 'All' },
 ];
 
-function getInitialBucket(analysis: IngestAnalyzeResponse): BucketFilter {
+function getInitialBucket(
+  analysis: IngestAnalyzeResponse,
+  commitErrorsByKey: Record<string, string>,
+): BucketFilter {
+  const failingBuckets = new Set(
+    analysis.items
+      .filter((item) => Boolean(commitErrorsByKey[item.clientKey]))
+      .map((item) => item.bucket),
+  );
+  if (failingBuckets.size === 1) {
+    return [...failingBuckets][0]!;
+  }
+  if (failingBuckets.size > 1) {
+    return 'ALL';
+  }
   if (analysis.summary.needsDecision > 0) return 'NEEDS_DECISION';
   if (analysis.summary.createNew > 0) return 'CREATE_NEW';
   if (analysis.summary.enrichExisting > 0) return 'ENRICH_EXISTING';
@@ -66,7 +80,9 @@ export function IngestTriageQueue({
   onDiscard,
   onCommit,
 }: IngestTriageQueueProps) {
-  const [activeBucket, setActiveBucket] = useState<BucketFilter>(() => getInitialBucket(analysis));
+  const [activeBucket, setActiveBucket] = useState<BucketFilter>(() =>
+    getInitialBucket(analysis, commitErrorsByKey),
+  );
 
   const orgUnitCodes = useMemo(
     () => new Set(orgUnitOptions.map((unit) => unit.code)),
@@ -99,9 +115,10 @@ export function IngestTriageQueue({
       const emailValid = validateAndSuggestEmail(decision.email).valid;
       const missingName = decision.fullName.trim().length < 2;
       const missingOrg = decision.orgUnitId.trim().length < 2;
+      const unknownOrg = !missingOrg && !orgUnitCodes.has(decision.orgUnitId);
       const missingTarget = decision.action === 'UPDATE' && !decision.targetMemberId;
 
-      if (!emailValid || missingName || missingOrg || missingTarget) {
+      if (!emailValid || missingName || missingOrg || unknownOrg || missingTarget) {
         invalidApprovedCount += 1;
       }
     }
@@ -113,7 +130,7 @@ export function IngestTriageQueue({
       skipCount,
       invalidApprovedCount,
     };
-  }, [analysis.items, decisions]);
+  }, [analysis.items, decisions, orgUnitCodes]);
 
   const visibleItems = useMemo(
     () =>

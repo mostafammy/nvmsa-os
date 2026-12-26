@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Sparkles, X } from 'lucide-react';
-import { CANONICAL_ORG_UNITS, resolveCanonicalOrgUnitId } from '@shared/constants';
+import {
+  CANONICAL_ORG_UNITS,
+  INELIGIBLE_MEMBERSHIP_STATUSES,
+  resolveCanonicalOrgUnitId,
+} from '@shared/constants';
 import { mergeSearchAliases } from '@shared/domain/scoring';
 import type {
   IngestAnalyzeResponse,
@@ -11,6 +15,7 @@ import type {
   IngestMemberSnapshot,
 } from '@shared/types';
 import { useToast } from '../../../../app/providers';
+import { ApiRequestError } from '../../../../core/api/client';
 import { useSession } from '../../../../core/auth/useSession';
 import {
   analyzeRegistryIngestionFile,
@@ -59,6 +64,30 @@ function summarizeAnalyzeToast(res: IngestAnalyzeResponse): string {
   const { total, needsDecision, createNew, enrichExisting } = res.summary;
   if (total === 0) return 'No member rows detected in input';
   return `Analyzed ${total}: ${createNew} new, ${enrichExisting} enrich, ${needsDecision} need decision`;
+}
+
+function extractCommitErrors(err: unknown): Record<string, string> | null {
+  if (!(err instanceof ApiRequestError)) return null;
+  if (!err.details || typeof err.details !== 'object') return null;
+  const rawErrors = (err.details as { errors?: unknown }).errors;
+  if (!Array.isArray(rawErrors)) return null;
+
+  const errorMap: Record<string, string> = {};
+  for (const entry of rawErrors) {
+    if (
+      entry &&
+      typeof entry === 'object' &&
+      'clientKey' in entry &&
+      typeof entry.clientKey === 'string' &&
+      entry.clientKey.length > 0 &&
+      'message' in entry &&
+      typeof entry.message === 'string' &&
+      entry.message.length > 0
+    ) {
+      errorMap[entry.clientKey] = entry.message;
+    }
+  }
+  return Object.keys(errorMap).length > 0 ? errorMap : null;
 }
 
 export function SmartIngestWorkbench({
@@ -216,18 +245,49 @@ export function SmartIngestWorkbench({
       pushToast(`${res.errors.length} row(s) failed to commit. Please review.`, 'error');
       onCommitted?.(res);
     },
-    onError: (err) => pushToast(err.message, 'error'),
+    onError: (err) => {
+      const rowErrors = extractCommitErrors(err);
+      if (rowErrors) {
+        setCommitErrorsByKey(rowErrors);
+        setQueueEpoch((prev) => prev + 1);
+        const count = Object.keys(rowErrors).length;
+        pushToast(
+          `${err.message} (${count} ${count === 1 ? 'row' : 'rows'} need review)`,
+          'error',
+        );
+        return;
+      }
+      pushToast(err.message, 'error');
+    },
   });
 
+  const clearRowCommitError = (clientKey: string) => {
+    setCommitErrorsByKey((prev) => {
+      if (!prev[clientKey]) return prev;
+      const next = { ...prev };
+      delete next[clientKey];
+      return next;
+    });
+  };
+
   const handleDecisionChange = (clientKey: string, patch: Partial<IngestCommitDecision>) => {
+    clearRowCommitError(clientKey);
     setDecisions((prev) => {
       const current = prev[clientKey];
       if (!current) return prev;
+      const nextScoringEligible =
+        patch.scoringEligible !== undefined
+          ? patch.scoringEligible
+          : patch.membershipStatus !== undefined &&
+              patch.membershipStatus !== current.membershipStatus
+            ? !INELIGIBLE_MEMBERSHIP_STATUSES.includes(patch.membershipStatus)
+            : current.scoringEligible;
       return {
         ...prev,
         [clientKey]: {
           ...current,
           ...patch,
+          scoringEligible: nextScoringEligible,
           orgUnitId:
             patch.orgUnitId !== undefined
               ? resolveCanonicalOrgUnitId(patch.orgUnitId)
@@ -242,6 +302,7 @@ export function SmartIngestWorkbench({
     const item = analysis.items.find((entry) => entry.clientKey === clientKey);
     if (!item) return;
 
+    clearRowCommitError(clientKey);
     setDecisions((prev) => {
       if (!prev[clientKey]) return prev;
       const mergedAliases = mergeSearchAliases(
@@ -262,8 +323,8 @@ export function SmartIngestWorkbench({
           orgUnitId: proposedOrg
             ? resolveCanonicalOrgUnitId(proposedOrg)
             : resolveCanonicalOrgUnitId(match.orgUnitId),
-          membershipStatus: item.proposed.membershipStatus,
-          scoringEligible: item.proposed.scoringEligible,
+          membershipStatus: match.membershipStatus,
+          scoringEligible: match.scoringEligible,
           searchAliases: mergedAliases,
         },
       };

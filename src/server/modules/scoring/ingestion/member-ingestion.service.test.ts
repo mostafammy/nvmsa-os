@@ -752,4 +752,109 @@ describe('MemberIngestionService', () => {
       'Member directory exceeds ingestion safety cap (500 members)',
     );
   });
+
+  it('recomputes scoringEligible when membershipStatus changes on analyze and commit, and preserves it when unchanged', async () => {
+    const repo = new InMemoryScoringRepository({
+      orgUnits: SEED_UNITS,
+      members: [
+        makeMember({
+          id: 'NVMSA-2627-020',
+          fullName: 'Omar Fathy',
+          email: 'omar.fathy@nvmsa.org',
+          orgUnitId: 'SCORA',
+          membershipStatus: 'ACTIVE',
+          scoringEligible: true,
+        }),
+        makeMember({
+          id: 'NVMSA-2627-021',
+          fullName: 'Hana Mostafa',
+          email: 'hana.mostafa@nvmsa.org',
+          orgUnitId: 'SCOPE',
+          membershipStatus: 'ACTIVE',
+          scoringEligible: false,
+        }),
+      ],
+    });
+
+    const extractor = makeStubExtractor({
+      source: 'csv',
+      aiUsed: false,
+      aiFallbackReason: null,
+      candidates: [
+        {
+          id: 'NVMSA-2627-020',
+          fullName: 'Omar Fathy',
+          email: 'omar.fathy@nvmsa.org',
+          orgUnitId: 'SCORA',
+          membershipStatus: 'ALUMNI',
+          rawSnippet: 'NVMSA-2627-020, Omar Fathy, ALUMNI',
+        },
+        {
+          id: 'NVMSA-2627-021',
+          fullName: 'Hana Mostafa',
+          email: 'hana.mostafa@nvmsa.org',
+          orgUnitId: 'SCORP',
+          rawSnippet: 'NVMSA-2627-021, Hana Mostafa, SCORP',
+        },
+      ],
+    });
+
+    const service = new MemberIngestionService(
+      repo,
+      repo,
+      repo,
+      extractor,
+      new ReconciliationChain(),
+      makeStubAliasGenerator(),
+      undefined,
+      () => new Date(NOW_ISO),
+    );
+
+    const analysis = await service.analyze(
+      { kind: 'file', filename: 'status.csv', bytes: new Uint8Array([1]) },
+      MANAGER_ACTOR,
+    );
+    expect(analysis.items[0]!.proposed.membershipStatus).toBe('ALUMNI');
+    expect(analysis.items[0]!.proposed.scoringEligible).toBe(false);
+    expect(analysis.items[1]!.proposed.membershipStatus).toBe('ACTIVE');
+    expect(analysis.items[1]!.proposed.scoringEligible).toBe(false);
+
+    await service.commit(
+      {
+        source: 'csv',
+        decisions: [
+          {
+            clientKey: 'row-1',
+            action: 'UPDATE',
+            targetMemberId: 'NVMSA-2627-020',
+            fullName: 'Omar Fathy',
+            email: 'omar.fathy@nvmsa.org',
+            orgUnitId: 'SCORA',
+            membershipStatus: 'ALUMNI',
+            searchAliases: [],
+          },
+          {
+            clientKey: 'row-2',
+            action: 'UPDATE',
+            targetMemberId: 'NVMSA-2627-021',
+            fullName: 'Hana Mostafa',
+            email: 'hana.mostafa@nvmsa.org',
+            orgUnitId: 'SCORP',
+            membershipStatus: 'ACTIVE',
+            searchAliases: [],
+          },
+        ],
+      },
+      MANAGER_ACTOR,
+      { requestId: 'req-status-flip', routeKey: 'POST /scoring/admin/registry/ingest/commit' },
+    );
+
+    const omar = await repo.findMemberById('NVMSA-2627-020');
+    expect(omar!.membershipStatus).toBe('ALUMNI');
+    expect(omar!.scoringEligible).toBe(false);
+
+    const hana = await repo.findMemberById('NVMSA-2627-021');
+    expect(hana!.membershipStatus).toBe('ACTIVE');
+    expect(hana!.scoringEligible).toBe(false);
+  });
 });

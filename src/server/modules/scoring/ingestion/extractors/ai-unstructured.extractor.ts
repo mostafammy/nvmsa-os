@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { MEMBERSHIP_STATUSES, resolveCanonicalOrgUnitId } from '@shared/constants';
 import { wrapUntrustedData } from '@shared/domain/assistant';
 import { ValidationError } from '../../../../core/errors/domain-errors';
-import { DEFAULT_GEMINI_FAST_MODEL_ID } from '../../../assistant/tools/member-resolution/ai-resolvers/gemini-flash-lite.resolver';
+import { DEFAULT_INGESTION_GEMINI_MODEL_ID } from '../ingestion.constants';
 import {
   MAX_EXTRACTED_CANDIDATES,
   type ExtractedCandidate,
@@ -74,7 +74,7 @@ class GeminiUnstructuredTextClient implements IUnstructuredTextLlmClient {
     });
 
     const { object } = await generateObject({
-      model: provider(this.modelId?.trim() || DEFAULT_GEMINI_FAST_MODEL_ID),
+      model: provider(this.modelId?.trim() || DEFAULT_INGESTION_GEMINI_MODEL_ID),
       schema: AiExtractedCandidatesResponseSchema,
       system: AI_EXTRACTION_SYSTEM_PROMPT,
       prompt: wrappedPrompt,

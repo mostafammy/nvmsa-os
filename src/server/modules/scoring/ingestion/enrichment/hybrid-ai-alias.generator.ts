@@ -12,7 +12,9 @@ import {
   type MemberAliasInput,
 } from '../../ports/member-alias-generator.port';
 
-export const DEFAULT_ALIAS_GEMINI_MODEL_ID = 'gemini-3.5-flash-lite';
+import { DEFAULT_INGESTION_GEMINI_MODEL_ID } from '../ingestion.constants';
+
+export const DEFAULT_ALIAS_GEMINI_MODEL_ID = DEFAULT_INGESTION_GEMINI_MODEL_ID;
 export const DEFAULT_ALIAS_ENRICHMENT_TIMEOUT_MS = 4_000;
 export const DEFAULT_ALIAS_ENRICHMENT_BATCH_SIZE = 40;
 const SINGLE_ALIAS_KEY = '__single__';
@@ -93,7 +95,7 @@ export class GeminiAliasEnrichmentClient implements IAliasEnrichmentLlmClient {
     }));
 
     const { object } = await generateObject({
-      model: provider(this.config.modelId?.trim() || DEFAULT_ALIAS_GEMINI_MODEL_ID),
+      model: provider(this.config.modelId?.trim() || DEFAULT_INGESTION_GEMINI_MODEL_ID),
       schema: AliasEnrichmentResponseSchema,
       system: ALIAS_ENRICHMENT_SYSTEM_PROMPT,
       prompt: `Generate bilingual search aliases for each member below:\n${wrapUntrustedData('member_alias_enrichment', sanitizedPayload)}`,
