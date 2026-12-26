@@ -47,6 +47,7 @@ import {
   NOUR_GEMINI_ENGINE,
   type NourQuickPrompt,
 } from '../utils/nour-prompts';
+import { MemberDisambiguationCard } from './MemberDisambiguationCard';
 import { NourMarkdown } from './NourMarkdown';
 import { formatDurationMs, NourToolCallsSection } from './NourToolCallsSection';
 import { PromptInput } from './PromptInput';
@@ -987,6 +988,9 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                             const proposalArtifacts = otherArtifacts.filter(
                               (a) => a.type === 'proposal',
                             );
+                            const disambiguationArtifacts = otherArtifacts.filter(
+                              (a) => a.type === 'disambiguation',
+                            );
                             const handoffArtifacts = otherArtifacts.filter(
                               (a) => a.type === 'ingestion_handoff',
                             );
@@ -1019,6 +1023,15 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
 
                             return (
                               <>
+                                {disambiguationArtifacts.map((artifact) => (
+                                  <MemberDisambiguationCard
+                                    key={artifact.disambiguation.id}
+                                    disambiguation={artifact.disambiguation}
+                                    disabled={chat.isStreaming}
+                                    onSubmitSelection={(msgText) => void chat.sendMessage(msgText)}
+                                  />
+                                ))}
+
                                 {proposalArtifacts.map((artifact) => (
                                   <ProposalReviewCard
                                     key={artifact.proposal.id}
