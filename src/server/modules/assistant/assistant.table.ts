@@ -8,7 +8,8 @@ export type AssistantProposalOperation =
   | 'APPROVE_EVENT'
   | 'REJECT_EVENT'
   | 'REVIEW_CLAIM'
-  | 'AWARD_STREAK';
+  | 'AWARD_STREAK'
+  | 'INGEST_MEMBERS';
 
 export type AssistantProposalStatus =
   | 'PENDING'

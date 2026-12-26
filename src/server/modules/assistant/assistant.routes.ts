@@ -10,7 +10,11 @@ import {
   createAiDuplicateAdjudicatorFromEnv,
   D1ScoringRepository,
   defaultScoringPolicy,
+  HybridAiMemberAliasGenerator,
   HybridDuplicateAwardGuard,
+  InputExtractorDispatcher,
+  MemberIngestionService,
+  ReconciliationChain,
   ScoringApprovalService,
   ScoringAuditService,
   ScoringDisciplineService,
@@ -23,8 +27,10 @@ import { ProposalExecutionService } from './services/proposal-execution.service'
 import { ProposalPreparationService } from './services/proposal-preparation.service';
 import {
   createAiMemberResolverFromEnv,
+  defaultDeterministicMatcher,
   MemberResolutionPipeline,
 } from './tools/member-resolution';
+import { createPrepareMemberIngestionTool } from './tools/prepare-member-ingestion.tool';
 import { createPrepareScoreChangeTool } from './tools/prepare-score-change.tool';
 import { createReadToolDefinitions } from './tools/tool-registry';
 
@@ -54,6 +60,34 @@ function createAssistantContainer(env: Env) {
     disciplineService,
     defaultScoringPolicy,
   );
+  const memberResolver = new MemberResolutionPipeline(
+    defaultDeterministicMatcher,
+    createAiMemberResolverFromEnv(env),
+  );
+  const ingestionExtractor = new InputExtractorDispatcher({
+    aiConfig: {
+      apiKey: env.GEMINI_API_KEY,
+      modelId: env.GEMINI_FAST_MODEL_ID,
+      aiGatewayBaseUrl: env.AI_GATEWAY_BASE_URL,
+    },
+  });
+  const ingestionReconciler = new ReconciliationChain({
+    resolutionPipeline: memberResolver,
+  });
+  const ingestionAliasGenerator = new HybridAiMemberAliasGenerator({
+    apiKey: env.GEMINI_API_KEY,
+    modelId: env.GEMINI_FAST_MODEL_ID,
+    aiGatewayBaseUrl: env.AI_GATEWAY_BASE_URL,
+  });
+  const ingestionService = new MemberIngestionService(
+    scoringRepo,
+    scoringRepo,
+    scoringRepo,
+    ingestionExtractor,
+    ingestionReconciler,
+    ingestionAliasGenerator,
+    defaultScoringPolicy,
+  );
   const duplicateGuard = new HybridDuplicateAwardGuard(
     undefined,
     createAiDuplicateAdjudicatorFromEnv(env),
@@ -66,6 +100,7 @@ function createAssistantContainer(env: Env) {
     undefined,
     undefined,
     duplicateGuard,
+    ingestionService,
   );
   const execService = new ProposalExecutionService(
     proposalRepo,
@@ -75,6 +110,7 @@ function createAssistantContainer(env: Env) {
     disciplineService,
     undefined,
     scoringRepo.supportsAtomicProposalClaim,
+    ingestionService,
   );
 
   return {
@@ -83,6 +119,7 @@ function createAssistantContainer(env: Env) {
     queryService,
     auditService,
     approvalService,
+    memberResolver,
     prepService,
     execService,
   };
@@ -135,6 +172,7 @@ export const assistantRoutes = new Hono<AppEnv>()
         queryService,
         auditService,
         approvalService,
+        memberResolver,
         prepService,
       } = createAssistantContainer(c.env);
       const llmRunner = new VercelAiGeminiRunner({
@@ -142,10 +180,6 @@ export const assistantRoutes = new Hono<AppEnv>()
         modelId: c.env.GEMINI_MODEL_ID,
         aiGatewayBaseUrl: c.env.AI_GATEWAY_BASE_URL,
       });
-      const memberResolver = new MemberResolutionPipeline(
-        undefined,
-        createAiMemberResolverFromEnv(c.env),
-      );
       const tools = [
         ...createReadToolDefinitions({
           queryService,
@@ -154,6 +188,7 @@ export const assistantRoutes = new Hono<AppEnv>()
           memberResolver,
         }),
         createPrepareScoreChangeTool(prepService),
+        createPrepareMemberIngestionTool(prepService),
       ];
       const orchestrator = new NourOrchestratorService(
         llmRunner,

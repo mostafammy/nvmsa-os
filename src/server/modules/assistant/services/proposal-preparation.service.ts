@@ -2,6 +2,12 @@ import { computeProposalFingerprint } from '@shared/domain/assistant';
 import { calculateLedgerPoints, isPrivatePillar, PointsScaled } from '@shared/domain/scoring';
 import type {
   AssistantProposalView,
+  IngestAnalyzeResponse,
+  IngestCommitDecision,
+  IngestionProposalPreview,
+  IngestionProposalPreviewItem,
+  IngestSourceType,
+  PrepareMemberIngestionToolInput,
   PrepareScoreChangeToolInput,
   ProposalMemberItem,
   ProposalPreview,
@@ -20,13 +26,130 @@ import {
   type IMemberRegistryRepository,
   type IScoringReadRepository,
   type IScoringRuleRepository,
+  type MemberIngestionService,
   SemanticDuplicateAwardDetector,
 } from '../../scoring';
-import { canPrepareScoreChange } from '../assistant.policy';
+import { canPrepareMemberIngestion, canPrepareScoreChange } from '../assistant.policy';
 import type { AssistantProposalRow } from '../assistant.table';
 import type { IAssistantProposalRepository } from '../repositories/assistant-proposal.repository';
 
 export const PROPOSAL_TTL_MS = 15 * 60 * 1000;
+export const NOUR_INLINE_INGEST_MAX_ITEMS = 5;
+
+export type PrepareMemberIngestionResult =
+  | { mode: 'proposal'; proposal: AssistantProposalView }
+  | { mode: 'handoff'; analysis: IngestAnalyzeResponse };
+
+export interface NormalizedIngestionProposalInput {
+  readonly source: IngestSourceType;
+  readonly decisions: readonly IngestCommitDecision[];
+  readonly reason: string;
+}
+
+export async function buildIngestionFingerprint(
+  source: IngestSourceType,
+  decisions: readonly IngestCommitDecision[],
+  matchedUpdatedAts: ReadonlyMap<string, string>,
+): Promise<string> {
+  const canonicalDecisions = decisions.map((decision) => ({
+    clientKey: decision.clientKey,
+    action: decision.action,
+    targetMemberId: decision.targetMemberId ?? null,
+    id: decision.id ?? null,
+    email: decision.email.trim().toLowerCase(),
+    orgUnitId: decision.orgUnitId,
+    membershipStatus: decision.membershipStatus,
+    matchedUpdatedAt:
+      decision.action === 'UPDATE' && decision.targetMemberId
+        ? (matchedUpdatedAts.get(decision.targetMemberId) ?? null)
+        : null,
+  }));
+  return computeProposalFingerprint({
+    operation: 'INGEST_MEMBERS',
+    source,
+    decisions: canonicalDecisions,
+  });
+}
+
+function toIngestDecisions(analysis: IngestAnalyzeResponse): IngestCommitDecision[] {
+  return analysis.items.map((item) => {
+    const action =
+      item.bucket === 'CREATE_NEW'
+        ? 'CREATE'
+        : item.bucket === 'ENRICH_EXISTING'
+          ? 'UPDATE'
+          : 'SKIP';
+    const targetMemberId =
+      action === 'UPDATE' ? (item.matchedMember?.id ?? undefined) : undefined;
+    const id =
+      action === 'UPDATE'
+        ? (item.matchedMember?.id ?? item.proposed.id ?? undefined)
+        : (item.proposed.id ?? undefined);
+    return {
+      clientKey: item.clientKey,
+      action,
+      targetMemberId,
+      id,
+      fullName: item.proposed.fullName,
+      email: item.proposed.email,
+      orgUnitId: item.proposed.orgUnitId,
+      membershipStatus: item.proposed.membershipStatus,
+      scoringEligible: item.proposed.scoringEligible,
+      searchAliases: [...item.proposed.searchAliases],
+    };
+  });
+}
+
+function buildIngestionPreview(
+  analysis: IngestAnalyzeResponse,
+  reason: string,
+): ProposalPreview {
+  const previewItems: IngestionProposalPreviewItem[] = [];
+  for (const item of analysis.items) {
+    if (item.bucket !== 'CREATE_NEW' && item.bucket !== 'ENRICH_EXISTING') continue;
+    previewItems.push({
+      action: item.bucket === 'CREATE_NEW' ? 'CREATE' : 'UPDATE',
+      id: item.matchedMember?.id ?? item.proposed.id ?? item.clientKey,
+      fullName: item.proposed.fullName,
+      email: item.proposed.email,
+      orgUnitId: item.proposed.orgUnitId,
+      membershipStatus: item.proposed.membershipStatus,
+      newAliases: [...item.suggestedNewAliases],
+    });
+  }
+
+  const createCount = analysis.summary.createNew;
+  const updateCount = analysis.summary.enrichExisting;
+  const titleParts: string[] = [];
+  if (createCount > 0) titleParts.push(`create ${createCount}`);
+  if (updateCount > 0) titleParts.push(`update ${updateCount}`);
+
+  const ingestionPreview: IngestionProposalPreview = {
+    source: analysis.source,
+    total: previewItems.length,
+    createCount,
+    updateCount,
+    items: previewItems,
+  };
+
+  return {
+    title: `Member registry update (${titleParts.join(', ')})`,
+    operation: 'INGEST_MEMBERS',
+    memberId: null,
+    memberName: `${previewItems.length} member${previewItems.length === 1 ? '' : 's'}`,
+    ruleLabel: `Smart Ingest · ${analysis.source}`,
+    beforeTotalX100: null,
+    deltaPointsX100: null,
+    afterTotalX100: null,
+    reason,
+    warnings:
+      analysis.summary.noChange > 0
+        ? [`${analysis.summary.noChange} unchanged row(s) will be skipped.`]
+        : [],
+    isPrivate: false,
+    ingestionPreview,
+  };
+}
 
 export class DuplicateScoreProposalError extends ConflictError {
   constructor(readonly skippedDuplicates: readonly ProposalMemberItem[]) {
@@ -61,6 +184,7 @@ export class ProposalPreparationService {
     private readonly clock: () => Date = () => new Date(),
     duplicateDetector: IDuplicateAwardDetector = defaultDuplicateAwardDetector,
     hybridDuplicateGuard?: HybridDuplicateAwardGuard,
+    private readonly ingestionService?: MemberIngestionService,
   ) {
     this.hybridDuplicateGuard =
       hybridDuplicateGuard ??
@@ -71,12 +195,106 @@ export class ProposalPreparationService {
       );
   }
 
+  async prepareMemberIngestion(
+    input: PrepareMemberIngestionToolInput,
+    actor: SeatSessionUser,
+  ): Promise<PrepareMemberIngestionResult> {
+    if (!canPrepareMemberIngestion(actor)) {
+      throw new ForbiddenError('Missing capability: canManageScoringRegistry');
+    }
+    if (!this.ingestionService) {
+      throw new ValidationError('Member ingestion service is not configured');
+    }
+
+    const analysis = await this.ingestionService.analyze(
+      {
+        kind: 'text',
+        rawText: input.rawText,
+        mode: input.mode ?? 'auto',
+        defaultOrgUnitId: input.defaultOrgUnitId,
+      },
+      actor,
+    );
+
+    const actionableCount = analysis.summary.createNew + analysis.summary.enrichExisting;
+    const canPrepareInline =
+      analysis.summary.total > 0 &&
+      analysis.summary.total <= NOUR_INLINE_INGEST_MAX_ITEMS &&
+      analysis.summary.needsDecision === 0 &&
+      actionableCount > 0;
+
+    if (!canPrepareInline) {
+      return { mode: 'handoff', analysis };
+    }
+
+    const decisions = toIngestDecisions(analysis);
+    const updateTargetIds = [
+      ...new Set(
+        decisions
+          .filter((d) => d.action === 'UPDATE' && d.targetMemberId)
+          .map((d) => d.targetMemberId!),
+      ),
+    ];
+    const [lcPolicy, matchedMembers] = await Promise.all([
+      this.readRepo.getLcPolicy(),
+      updateTargetIds.length > 0
+        ? this.registryRepo.findMembersByIds(updateTargetIds)
+        : Promise.resolve([]),
+    ]);
+
+    const matchedUpdatedAts = new Map<string, string>(
+      matchedMembers.map((member) => [member.id, member.updatedAt]),
+    );
+    const stateFingerprint = await buildIngestionFingerprint(
+      analysis.source,
+      decisions,
+      matchedUpdatedAts,
+    );
+
+    const now = this.clock();
+    const nowIso = now.toISOString();
+    const expiresAt = new Date(now.getTime() + PROPOSAL_TTL_MS).toISOString();
+    const normalizedInput: NormalizedIngestionProposalInput = {
+      source: analysis.source,
+      decisions,
+      reason: input.reason,
+    };
+
+    const row: AssistantProposalRow = {
+      id: crypto.randomUUID(),
+      actorId: actor.id,
+      actorSeat: actor.seatCode,
+      operation: 'INGEST_MEMBERS',
+      targetMemberId: null,
+      targetEntityId: null,
+      scoringPeriod: lcPolicy.activeScoringPeriod,
+      normalizedInputJson: JSON.stringify(normalizedInput),
+      ruleSnapshotJson: 'null',
+      stateFingerprint,
+      previewJson: JSON.stringify(buildIngestionPreview(analysis, input.reason)),
+      reason: input.reason,
+      status: 'PENDING',
+      committedAuditId: null,
+      committedLedgerIds: null,
+      lastMutationId: crypto.randomUUID(),
+      expiresAt,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const created = await this.proposalRepo.createProposal(row);
+    return { mode: 'proposal', proposal: projectProposalView(created) };
+  }
+
   async prepareScoreChange(
     input: PrepareScoreChangeToolInput,
     actor: SeatSessionUser,
   ): Promise<AssistantProposalView> {
     if (!canPrepareScoreChange(actor)) {
       throw new ForbiddenError('Only the Secretary General can prepare score change proposals');
+    }
+    if (input.operation === 'INGEST_MEMBERS') {
+      throw new ValidationError('Use prepare_member_ingestion for INGEST_MEMBERS proposals');
     }
 
     const lcPolicy = await this.readRepo.getLcPolicy();
