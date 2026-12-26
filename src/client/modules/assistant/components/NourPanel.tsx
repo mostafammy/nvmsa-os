@@ -1021,14 +1021,49 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                                 return true;
                               });
 
+                            const pendingDirectProposal = proposalArtifacts.find(
+                              (a) =>
+                                a.proposal.status === 'PENDING' &&
+                                a.proposal.preview.operation === 'DIRECT_ENTRY',
+                            )?.proposal;
+
+                            const filteredDisambiguations = disambiguationArtifacts
+                              .map((artifact) => ({
+                                ...artifact,
+                                disambiguation: {
+                                  ...artifact.disambiguation,
+                                  groups: artifact.disambiguation.groups.filter(
+                                    (group) =>
+                                      !group.candidates.some((c) =>
+                                        proposalMemberIds.has(c.memberId),
+                                      ),
+                                  ),
+                                },
+                              }))
+                              .filter((artifact) => artifact.disambiguation.groups.length > 0);
+
                             return (
                               <>
-                                {disambiguationArtifacts.map((artifact) => (
+                                {filteredDisambiguations.map((artifact) => (
                                   <MemberDisambiguationCard
                                     key={artifact.disambiguation.id}
                                     disambiguation={artifact.disambiguation}
                                     disabled={chat.isStreaming}
-                                    onSubmitSelection={(msgText) => void chat.sendMessage(msgText)}
+                                    onResolveMembers={
+                                      pendingDirectProposal
+                                        ? async (memberIds) => {
+                                            await chat.appendProposalMembers(
+                                              pendingDirectProposal.id,
+                                              memberIds,
+                                            );
+                                          }
+                                        : undefined
+                                    }
+                                    onSubmitSelection={
+                                      pendingDirectProposal
+                                        ? undefined
+                                        : (msgText) => void chat.sendMessage(msgText)
+                                    }
                                   />
                                 ))}
 

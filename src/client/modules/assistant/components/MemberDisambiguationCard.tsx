@@ -6,7 +6,10 @@ import { Button } from '../../../ui/Button';
 
 interface MemberDisambiguationCardProps {
   disambiguation: MemberDisambiguationArtifact;
-  onSubmitSelection: (followUpMessage: string) => void;
+  /** In-place merge into the PENDING DIRECT_ENTRY proposal in the same message (no new chat prompt). */
+  onResolveMembers?: (memberIds: string[]) => Promise<void>;
+  /** Fallback when there is no pending proposal card in the same message. */
+  onSubmitSelection?: (followUpMessage: string) => void;
   disabled?: boolean;
 }
 
@@ -14,10 +17,13 @@ const SKIP_VALUE = 'SKIP';
 
 export function MemberDisambiguationCard({
   disambiguation,
+  onResolveMembers,
   onSubmitSelection,
   disabled = false,
 }: MemberDisambiguationCardProps) {
   const [selections, setSelections] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
   const { groups } = disambiguation;
@@ -33,9 +39,10 @@ export function MemberDisambiguationCard({
     setSelections((prev) => ({ ...prev, [groupIdx]: value }));
   };
 
-  const handleSubmit = () => {
-    if (!allAnswered || submitted || disabled) return;
+  const handleSubmit = async () => {
+    if (!allAnswered || submitted || busy || disabled) return;
 
+    const chosenIds: string[] = [];
     const chosenParts: string[] = [];
     const skippedQueries: string[] = [];
 
@@ -45,12 +52,34 @@ export function MemberDisambiguationCard({
         skippedQueries.push(group.query);
         return;
       }
+      chosenIds.push(choice);
       const candidate = group.candidates.find((c) => c.memberId === choice);
       if (candidate) {
         chosenParts.push(`"${group.query}" → ${candidate.fullName} (${candidate.memberId})`);
       }
     });
 
+    if (onResolveMembers) {
+      if (chosenIds.length === 0) {
+        setSubmitted(true);
+        return;
+      }
+      setBusy(true);
+      setErrorMsg(null);
+      try {
+        await onResolveMembers(chosenIds);
+        setSubmitted(true);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Could not add selected members to the review card',
+        );
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (!onSubmitSelection) return;
     const message =
       chosenParts.length === 0
         ? 'Skip all ambiguous names — none of those candidates attended.'
@@ -63,7 +92,7 @@ export function MemberDisambiguationCard({
   };
 
   return (
-    <div className="panel-glow space-y-3 p-3.5 text-[13px]" dir="auto">
+    <div className="panel-glow p-3" dir="auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <HelpCircle
@@ -88,7 +117,7 @@ export function MemberDisambiguationCard({
         </Badge>
       </div>
 
-      <div className="space-y-3">
+      <div>
         {groups.map((group, groupIdx) => {
           const currentChoice = selections[groupIdx];
           return (
@@ -118,7 +147,7 @@ export function MemberDisambiguationCard({
                       disabled={submitted || disabled}
                       onClick={() => handleSelect(groupIdx, candidate.memberId)}
                       className={`press cursor-pointer transition-colors ${
-                        isSelected ? 'bg-brand-soft/80' : 'hover:bg-white/[0.06]'
+                        isSelected ? 'bg-brand-soft' : 'hover:bg-white/[0.06]'
                       } ${submitted || disabled ? 'cursor-default opacity-80' : ''}`}
                       style={{
                         width: '100%',
@@ -165,7 +194,7 @@ export function MemberDisambiguationCard({
                   disabled={submitted || disabled}
                   onClick={() => handleSelect(groupIdx, SKIP_VALUE)}
                   className={`press cursor-pointer transition-colors ${
-                    currentChoice === SKIP_VALUE ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
+                    currentChoice === SKIP_VALUE ? 'bg-white/[0.08]' : 'hover:bg-white/[0.06]'
                   } ${submitted || disabled ? 'cursor-default opacity-80' : ''}`}
                   style={{
                     width: '100%',
@@ -188,17 +217,23 @@ export function MemberDisambiguationCard({
         })}
       </div>
 
+      {errorMsg && <p className="text-[12px] text-red-300">{errorMsg}</p>}
+
       {!submitted && (
         <div className="flex justify-end pt-1">
           <Button
             size="sm"
-            disabled={!allAnswered || disabled}
-            onClick={handleSubmit}
+            disabled={!allAnswered || busy || disabled}
+            onClick={() => void handleSubmit()}
           >
             <Check className="h-4 w-4" />
-            {selectedMembersCount === 0
-              ? 'Skip ambiguous names'
-              : `Continue with ${selectedMembersCount} selected`}
+            {busy
+              ? 'Adding to list…'
+              : selectedMembersCount === 0
+                ? 'Skip ambiguous names'
+                : onResolveMembers
+                  ? `Add ${selectedMembersCount} to review list`
+                  : `Continue with ${selectedMembersCount} selected`}
           </Button>
         </div>
       )}
