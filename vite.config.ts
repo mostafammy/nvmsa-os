@@ -79,6 +79,7 @@ export default defineConfig({
       '@shared': path.resolve(__dirname, 'src/shared'),
       '@client': path.resolve(__dirname, 'src/client'),
       '@server': path.resolve(__dirname, 'src/server'),
+      '@/': path.resolve(__dirname, 'src/client') + '/',
     },
   },
   environments: {

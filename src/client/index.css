@@ -1,4 +1,10 @@
-@import "tailwindcss" source("../");
+@import "tailwindcss" source("./");
+@source not "./**/*.ts";
+@source not "./**/*.test.tsx";
+@source not "./**/*.md";
+@source not "./modules/assistant/components/NourMarkdown.tsx";
+@source not "./components";
+@source "../shared/constants/palette.ts";
 @source "../../nvmsaOs/index.html";
 @import "@fontsource-variable/chivo/wght.css";
 @import "@fontsource/chivo-mono/latin-400.css";
@@ -131,7 +137,12 @@
     color: var(--color-ink);
     transition: border-color 150ms var(--ease-ui), box-shadow 150ms var(--ease-ui), background-color 150ms var(--ease-ui);
   }
-  .field::placeholder {
+  .prompt-input {
+    outline: none;
+    resize: none;
+  }
+  .field::placeholder,
+  .prompt-input::placeholder {
     color: color-mix(in srgb, var(--color-muted) 75%, transparent);
   }
   .field:hover {

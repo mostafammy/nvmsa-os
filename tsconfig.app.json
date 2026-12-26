@@ -21,7 +21,8 @@
     "paths": {
       "@shared/*": ["./src/shared/*"],
       "@client/*": ["./src/client/*"],
-      "@server/index": ["./src/server/index.ts"]
+      "@server/index": ["./src/server/index.ts"],
+      "@/*": ["./src/client/*"]
     }
   },
   "include": ["src/client", "src/shared", "src/landing"],

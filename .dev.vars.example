@@ -8,3 +8,12 @@ GOOGLE_CLIENT_SECRET=replace-with-google-oauth-client-secret
 SUPER_ADMIN_EMAIL=mostafa.yaser.developer@gmail.com
 # Optional local/CI test-session provisioning secret (never set in production)
 TEST_AUTH_SECRET=
+# Optional Nour AI Assistant (Gemini + Cloudflare AI Gateway)
+GEMINI_API_KEY=
+GEMINI_MODEL_ID=gemini-2.5-flash
+GEMINI_FAST_MODEL_ID=gemini-3.5-flash-lite
+AI_GATEWAY_BASE_URL=
+# Optional Layer 3 member resolution fallback ('auto' | 'gemini' | 'groq' | 'off')
+MEMBER_RESOLVER_PROVIDER=auto
+GROQ_API_KEY=
+GROQ_MODEL_ID=meta-llama/llama-4-scout-17b-16e-instruct

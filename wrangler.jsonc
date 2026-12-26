@@ -25,6 +25,8 @@
       "/calendar/*",
       "/admin",
       "/admin/*",
+      "/scoring",
+      "/scoring/*",
       "/app",
       "/app/*",
       "/ar",
