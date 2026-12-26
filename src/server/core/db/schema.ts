@@ -64,3 +64,17 @@ export {
   postSlots,
   slotAuditLogs,
 } from '../../modules/calendar/calendar.table';
+export {
+  memberScoreSummaries,
+  scoreChangeEvents,
+  scoreLedger,
+  scoringAuditLogs,
+  scoringEvents,
+  scoringMembers,
+  scoringRules,
+} from '../../modules/scoring/scoring.table';
+export {
+  assistantMessages,
+  assistantProposals,
+  assistantThreads,
+} from '../../modules/assistant/assistant.table';

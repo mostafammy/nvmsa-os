@@ -3,6 +3,10 @@ import { join } from 'node:path';
 
 const baseline = readFileSync(join(process.cwd(), 'drizzle', '0000_baseline.sql'), 'utf8');
 const seed = readFileSync(join(process.cwd(), 'drizzle', '0001_seed_nvmsa.sql'), 'utf8');
+const scoringSchema = readFileSync(join(process.cwd(), 'drizzle', '0003_scoring_engine.sql'), 'utf8');
+const scoringSeed = readFileSync(join(process.cwd(), 'drizzle', '0004_seed_scoring_rules_2627.sql'), 'utf8');
+const assistantSchema = readFileSync(join(process.cwd(), 'drizzle', '0005_scoring_audit_and_assistant.sql'), 'utf8');
+const memberAliasesSchema = readFileSync(join(process.cwd(), 'drizzle', '0006_member_search_aliases.sql'), 'utf8');
 
 const EXPECTED_UNITS = [
   'SCOPH',
@@ -66,9 +70,50 @@ for (const legacy of FORBIDDEN_LEGACY) {
   }
 }
 
+for (const marker of [
+  'uq_ledger_event_member_rule',
+  'uq_ledger_streak_milestone',
+  'uq_ledger_single_reversal',
+  'member_score_summaries',
+  "'SecGen'",
+]) {
+  if (!scoringSchema.includes(marker)) {
+    errors.push(`Missing scoring schema invariant in 0003_scoring_engine.sql: ${marker}`);
+  }
+}
+
+for (const ruleCode of [
+  'P4_MISSING_DEADLINE',
+  'P4_PARTICIPATION_STREAK_5',
+  'P4_PARTICIPATION_STREAK_10',
+  'P4_DEADLINE_STREAK_2',
+  'P4_DEADLINE_STREAK_5',
+  'P5_TEAM_VALUES_RECOGNITION',
+]) {
+  if (!scoringSeed.includes(ruleCode)) {
+    errors.push(`Missing seeded rule code in 0004_seed_scoring_rules_2627.sql: ${ruleCode}`);
+  }
+}
+
+for (const marker of [
+  'score_change_events',
+  'idx_sce_member_time',
+  'assistant_proposals',
+  'assistant_threads',
+  'assistant_messages',
+]) {
+  if (!assistantSchema.includes(marker)) {
+    errors.push(`Missing RFC 003 invariant in 0005_scoring_audit_and_assistant.sql: ${marker}`);
+  }
+}
+
+if (!memberAliasesSchema.includes('search_aliases_json')) {
+  errors.push('Missing search_aliases_json column in 0006_member_search_aliases.sql');
+}
+
 if (errors.length > 0) {
   console.error('Migration verification failed:\n' + errors.map((e) => `- ${e}`).join('\n'));
   process.exit(1);
 }
 
-console.log('Migration check passed (11 org_units, 13 office_seats, uq_active_post_date verified).');
+console.log('Migration check passed (11 org_units, 13 office_seats, uq_active_post_date, and scoring engine schema/rules verified).');
