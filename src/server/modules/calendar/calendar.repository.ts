@@ -173,6 +173,9 @@ export class D1SlotRepository implements ISlotRepository {
         bookingFreezeNotice: row.bookingFreezeNotice,
         maxAdvanceBookingDays: row.maxAdvanceBookingDays,
         relocationsEnabled: row.relocationsEnabled,
+        scoringAggregationMode: row.scoringAggregationMode,
+        activeScoringPeriod: row.activeScoringPeriod,
+        scoringSubmissionsEnabled: row.scoringSubmissionsEnabled,
       };
     } catch (error) {
       if (error instanceof Error && error.message.toLowerCase().includes('no such table')) {

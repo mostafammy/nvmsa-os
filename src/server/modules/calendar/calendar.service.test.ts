@@ -358,6 +358,9 @@ describe('CalendarService v1.0', () => {
       bookingFreezeNotice: 'Officer booking paused by EB',
       maxAdvanceBookingDays: null,
       relocationsEnabled: true,
+      scoringAggregationMode: 'RAW_ACCUMULATIVE',
+      activeScoringPeriod: 'TERM-26-27',
+      scoringSubmissionsEnabled: true,
     });
 
     const bookedBeforeFreeze = await service.bookSlot(
@@ -428,6 +431,9 @@ describe('CalendarService v1.0', () => {
       bookingFreezeNotice: null,
       maxAdvanceBookingDays: 5,
       relocationsEnabled: false,
+      scoringAggregationMode: 'RAW_ACCUMULATIVE',
+      activeScoringPeriod: 'TERM-26-27',
+      scoringSubmissionsEnabled: true,
     });
 
     // Today is 2026-11-25; +5 days is 2026-11-30. 2026-12-01 exceeds limit.

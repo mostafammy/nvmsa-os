@@ -346,6 +346,10 @@ export class AdminService {
           ? input.maxAdvanceBookingDays
           : current.maxAdvanceBookingDays,
       relocationsEnabled: input.relocationsEnabled ?? current.relocationsEnabled,
+      scoringAggregationMode: input.scoringAggregationMode ?? current.scoringAggregationMode,
+      activeScoringPeriod: input.activeScoringPeriod ?? current.activeScoringPeriod,
+      scoringSubmissionsEnabled:
+        input.scoringSubmissionsEnabled ?? current.scoringSubmissionsEnabled,
       updatedAt: nowIso,
     };
 

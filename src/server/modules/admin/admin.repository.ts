@@ -151,6 +151,9 @@ function mapLcConfigRow(row: LcConfigRow): LcConfig {
     bookingFreezeNotice: row.bookingFreezeNotice,
     maxAdvanceBookingDays: row.maxAdvanceBookingDays,
     relocationsEnabled: row.relocationsEnabled,
+    scoringAggregationMode: row.scoringAggregationMode,
+    activeScoringPeriod: row.activeScoringPeriod,
+    scoringSubmissionsEnabled: row.scoringSubmissionsEnabled,
     updatedAt: row.updatedAt,
   };
 }
@@ -166,6 +169,10 @@ function buildDefaultTierPolicy(tier: VisibleSeatTier): TierPolicyView {
     canManageSeats: base.canManageSeats,
     canManageOrgUnits: base.canManageOrgUnits,
     canManageConfig: base.canManageConfig,
+    canSubmitScoringBatch: base.canSubmitScoringBatch,
+    canApproveScores: base.canApproveScores,
+    canLogPrivateScores: base.canLogPrivateScores,
+    canManageScoringRegistry: base.canManageScoringRegistry,
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
 }
@@ -180,6 +187,10 @@ function mapTierCapabilitiesRow(row: TierCapabilitiesRow): TierPolicyView {
     canManageSeats: row.canManageSeats,
     canManageOrgUnits: row.canManageOrgUnits,
     canManageConfig: row.canManageConfig,
+    canSubmitScoringBatch: row.canSubmitScoringBatch,
+    canApproveScores: row.canApproveScores,
+    canLogPrivateScores: row.canLogPrivateScores,
+    canManageScoringRegistry: row.canManageScoringRegistry,
     updatedAt: row.updatedAt,
   };
 }
@@ -398,6 +409,9 @@ export class D1AdminRepository implements IAdminRepository {
           bookingFreezeNotice: cmd.next.bookingFreezeNotice,
           maxAdvanceBookingDays: cmd.next.maxAdvanceBookingDays,
           relocationsEnabled: cmd.next.relocationsEnabled,
+          scoringAggregationMode: cmd.next.scoringAggregationMode,
+          activeScoringPeriod: cmd.next.activeScoringPeriod,
+          scoringSubmissionsEnabled: cmd.next.scoringSubmissionsEnabled,
           updatedAt: cmd.next.updatedAt,
         },
       });
@@ -448,6 +462,10 @@ export class D1AdminRepository implements IAdminRepository {
           canManageSeats: cmd.next.canManageSeats,
           canManageOrgUnits: cmd.next.canManageOrgUnits,
           canManageConfig: cmd.next.canManageConfig,
+          canSubmitScoringBatch: cmd.next.canSubmitScoringBatch,
+          canApproveScores: cmd.next.canApproveScores,
+          canLogPrivateScores: cmd.next.canLogPrivateScores,
+          canManageScoringRegistry: cmd.next.canManageScoringRegistry,
           updatedAt: cmd.next.updatedAt,
         },
       });
@@ -481,6 +499,10 @@ export class D1AdminRepository implements IAdminRepository {
       canManageSeats: cmd.overrides.canManageSeats ?? null,
       canManageOrgUnits: cmd.overrides.canManageOrgUnits ?? null,
       canManageConfig: cmd.overrides.canManageConfig ?? null,
+      canSubmitScoringBatch: cmd.overrides.canSubmitScoringBatch ?? null,
+      canApproveScores: cmd.overrides.canApproveScores ?? null,
+      canLogPrivateScores: cmd.overrides.canLogPrivateScores ?? null,
+      canManageScoringRegistry: cmd.overrides.canManageScoringRegistry ?? null,
       updatedAt: cmd.updatedAt,
     };
 
@@ -497,6 +519,10 @@ export class D1AdminRepository implements IAdminRepository {
           canManageSeats: values.canManageSeats,
           canManageOrgUnits: values.canManageOrgUnits,
           canManageConfig: values.canManageConfig,
+          canSubmitScoringBatch: values.canSubmitScoringBatch,
+          canApproveScores: values.canApproveScores,
+          canLogPrivateScores: values.canLogPrivateScores,
+          canManageScoringRegistry: values.canManageScoringRegistry,
           updatedAt: values.updatedAt,
         },
       });

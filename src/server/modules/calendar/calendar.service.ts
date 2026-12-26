@@ -1,7 +1,6 @@
 import {
   MASKED_SUPER_ADMIN_LABEL,
   MASKED_SUPER_ADMIN_ROLE,
-  SUPER_ADMIN_SEAT_CODE,
 } from '@shared/constants';
 import type {
   BookSlotInput,
@@ -33,34 +32,27 @@ import {
   NotFoundError,
   PreconditionFailedError,
   UnauthorizedError,
-  UnprocessableEntityError,
   ValidationError,
 } from '../../core/errors/domain-errors';
+import { isSuperAdminMasked, maskActorForViewer } from '../../core/auth/masking';
+import {
+  buildIdempotencyInput,
+  checkIdempotencyRecord,
+  computeRequestHash,
+  IDEMPOTENCY_TTL_MS,
+  type IdempotentReplayResult,
+  type MutationContext,
+} from '../../core/idempotency/idempotency.service';
 import { defaultCalendarPolicy, type CalendarPolicy } from './calendar.policy';
 import type { IdempotencyRecordInput, ISlotRepository } from './calendar.repository';
 import type { PostSlotRow, SlotAuditLogRow } from './calendar.table';
 
-const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
-
-export interface MutationContext {
-  requestId: string;
-  idempotencyKey?: string;
-  routeKey: string;
-  scheduleBackground?: (promise: Promise<unknown>) => void;
-}
-
-export interface IdempotentReplayResult<T> {
-  replayed: true;
-  statusCode: number;
-  body: T;
-}
-
-export function isSuperAdminMasked(
-  viewer: SeatSessionUser | null,
-  ownerSeatCode: string,
-): boolean {
-  return ownerSeatCode === SUPER_ADMIN_SEAT_CODE && viewer?.capabilities.canSeeSuperAdmin !== true;
-}
+export {
+  IDEMPOTENCY_TTL_MS,
+  isSuperAdminMasked,
+  type IdempotentReplayResult,
+  type MutationContext,
+};
 
 export function projectPublicSlot(
   row: PostSlotRow,
@@ -101,14 +93,17 @@ export function projectAuditEntry(
   row: SlotAuditLogRow,
   viewer: SeatSessionUser | null,
 ): SlotAuditLogEntry {
-  const masked = row.actorRole === 'super_admin' && viewer?.capabilities.canSeeSuperAdmin !== true;
+  const actor = maskActorForViewer(
+    { id: row.actorId, name: row.actorName, role: row.actorRole },
+    viewer,
+  );
   return {
     id: row.id,
     slotId: row.slotId,
     action: row.action,
-    actorId: masked ? null : row.actorId,
-    actorName: masked ? MASKED_SUPER_ADMIN_LABEL : row.actorName,
-    actorRole: masked ? MASKED_SUPER_ADMIN_ROLE : row.actorRole,
+    actorId: actor.actorId,
+    actorName: actor.actorName,
+    actorRole: actor.actorRole,
     diffJson: row.diffJson,
     requestId: row.requestId,
     createdAt: row.createdAt,
@@ -123,14 +118,6 @@ function collectAffectedMonths(dates: Array<string | null | undefined>): string[
     }
   }
   return [...months].sort();
-}
-
-async function computeRequestHash(payload: unknown): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
 }
 
 export class CalendarService {
@@ -199,29 +186,13 @@ export class CalendarService {
     actor: SeatSessionUser,
     requestHash: string,
   ): Promise<IdempotentReplayResult<T> | null> {
-    if (!ctx?.idempotencyKey) return null;
-    const nowIso = this.clock().toISOString();
-    ctx.scheduleBackground?.(this.repo.pruneExpiredIdempotencyKeys(nowIso, 20));
-
-    const existing = await this.repo.findIdempotencyRecord(
-      ctx.idempotencyKey,
+    return checkIdempotencyRecord<T>(
+      this.repo,
+      ctx,
       actor.id,
-      ctx.routeKey,
-      nowIso,
+      requestHash,
+      this.clock().toISOString(),
     );
-    if (!existing) return null;
-
-    if (existing.requestHash !== requestHash) {
-      throw new UnprocessableEntityError(
-        'Idempotency-Key was reused with a different request payload',
-      );
-    }
-
-    return {
-      replayed: true,
-      statusCode: existing.responseCode,
-      body: JSON.parse(existing.responseBody) as T,
-    };
   }
 
   private buildIdempotencyInput(
@@ -232,17 +203,7 @@ export class CalendarService {
     responseBody: unknown,
     now: Date,
   ): IdempotencyRecordInput | undefined {
-    if (!ctx?.idempotencyKey) return undefined;
-    return {
-      key: ctx.idempotencyKey,
-      userId: actor.id,
-      route: ctx.routeKey,
-      requestHash,
-      responseCode,
-      responseBody: JSON.stringify(responseBody),
-      createdAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS).toISOString(),
-    };
+    return buildIdempotencyInput(ctx, actor.id, requestHash, responseCode, responseBody, now);
   }
 
   private async findNextOpenDate(afterDate: string): Promise<string | null> {

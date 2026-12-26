@@ -1,5 +1,10 @@
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { AccentToken, SeatBranch, VisibleSeatTier } from '@shared/constants';
+import type {
+  AccentToken,
+  ScoringAggregationMode,
+  SeatBranch,
+  VisibleSeatTier,
+} from '@shared/constants';
 import type { GovernanceAuditTargetType, OrgUnitKind } from '@shared/types';
 
 export const orgUnits = sqliteTable('org_units', {
@@ -49,6 +54,14 @@ export const lcConfig = sqliteTable('lc_config', {
   relocationsEnabled: integer('relocations_enabled', { mode: 'boolean' })
     .notNull()
     .default(true),
+  scoringAggregationMode: text('scoring_aggregation_mode')
+    .$type<ScoringAggregationMode>()
+    .notNull()
+    .default('RAW_ACCUMULATIVE'),
+  activeScoringPeriod: text('active_scoring_period').notNull().default('TERM-26-27'),
+  scoringSubmissionsEnabled: integer('scoring_submissions_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(true),
   updatedAt: text('updated_at').notNull(),
 });
 
@@ -63,6 +76,16 @@ export const tierCapabilities = sqliteTable('tier_capabilities', {
   canManageSeats: integer('can_manage_seats', { mode: 'boolean' }).notNull().default(false),
   canManageOrgUnits: integer('can_manage_org_units', { mode: 'boolean' }).notNull().default(false),
   canManageConfig: integer('can_manage_config', { mode: 'boolean' }).notNull().default(false),
+  canSubmitScoringBatch: integer('can_submit_scoring_batch', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  canApproveScores: integer('can_approve_scores', { mode: 'boolean' }).notNull().default(false),
+  canLogPrivateScores: integer('can_log_private_scores', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  canManageScoringRegistry: integer('can_manage_scoring_registry', { mode: 'boolean' })
+    .notNull()
+    .default(false),
   updatedAt: text('updated_at').notNull(),
 });
 
@@ -77,6 +100,10 @@ export const seatCapabilityOverrides = sqliteTable('seat_capability_overrides', 
   canManageSeats: integer('can_manage_seats', { mode: 'boolean' }),
   canManageOrgUnits: integer('can_manage_org_units', { mode: 'boolean' }),
   canManageConfig: integer('can_manage_config', { mode: 'boolean' }),
+  canSubmitScoringBatch: integer('can_submit_scoring_batch', { mode: 'boolean' }),
+  canApproveScores: integer('can_approve_scores', { mode: 'boolean' }),
+  canLogPrivateScores: integer('can_log_private_scores', { mode: 'boolean' }),
+  canManageScoringRegistry: integer('can_manage_scoring_registry', { mode: 'boolean' }),
   updatedAt: text('updated_at').notNull(),
 });
 

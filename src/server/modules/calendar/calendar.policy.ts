@@ -24,7 +24,7 @@ export interface CalendarPolicy {
 
 export const defaultCalendarPolicy: CalendarPolicy = {
   canViewManagedFields(user) {
-    return user !== null;
+    return user !== null && (user.tier as string) !== 'member';
   },
 
   canBookSlots(user) {
