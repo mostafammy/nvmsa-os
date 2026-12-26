@@ -1,5 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { CalendarDays, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Award, CalendarDays, ShieldCheck, type LucideIcon } from 'lucide-react';
 import type { SeatCapabilities } from '@shared/constants';
 import type { SeatSessionUser } from '@shared/types';
 
@@ -22,9 +22,13 @@ const LazyAdminPage = lazy(() =>
   import('../modules/admin').then((mod) => ({ default: mod.AdminPage })),
 );
 
+const LazyScoringPage = lazy(() =>
+  import('../modules/scoring').then((mod) => ({ default: mod.ScoringPage })),
+);
+
 /**
  * Central OS module registry (Open/Closed Principle).
- * v1.0 mounts Module 1 (Content Calendar) plus capability-gated /admin LC governance.
+ * Mounts Module 1 (Content Calendar), Module 2 (Scoring Engine), and capability-gated /admin.
  */
 export const OS_MODULES: readonly OsModuleDefinition[] = [
   {
@@ -35,6 +39,15 @@ export const OS_MODULES: readonly OsModuleDefinition[] = [
     icon: CalendarDays,
     description: 'One post a day · Cairo time',
     component: LazyCalendarPage,
+  },
+  {
+    id: 'scoring',
+    name: 'Scoring Engine',
+    shortLabel: 'Scoring',
+    route: '/scoring',
+    icon: Award,
+    description: '26–27 Edition · Ledger meritocracy',
+    component: LazyScoringPage,
   },
   {
     id: 'admin',

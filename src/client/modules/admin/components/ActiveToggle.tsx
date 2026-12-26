@@ -14,7 +14,7 @@ export function ActiveToggle({
   return (
     <label
       className={`inline-flex min-h-11 items-center gap-2.5 text-[13px] font-medium select-none ${
-        disabled ? 'cursor-not-allowed text-muted opacity-35' : 'cursor-pointer text-ink-soft'
+        disabled ? 'cursor-not-allowed text-muted opacity-35' : 'press cursor-pointer text-ink-soft'
       }`}
     >
       <input
@@ -32,9 +32,13 @@ export function ActiveToggle({
         }`}
       >
         <span
-          className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform duration-200 ease-[var(--ease-enter)] ${
+          className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs ${
             checked ? 'translate-x-5' : 'translate-x-1'
           }`}
+          style={{
+            transition: 'transform 220ms cubic-bezier(0.34, 1.4, 0.64, 1)',
+            willChange: 'transform',
+          }}
         />
       </span>
       {text && <span>{text}</span>}

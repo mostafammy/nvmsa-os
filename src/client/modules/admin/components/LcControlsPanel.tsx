@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Lock, SlidersHorizontal, Unlock } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import type { LcConfig, UpdateLcConfigInput } from '@shared/types';
+import { MOTION_EASE } from '../../../core/motion/tokens';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
 import { ActiveToggle } from './ActiveToggle';
@@ -87,24 +89,63 @@ export function LcControlsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="panel-glow flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
+      <m.div
+        animate={{
+          borderColor: config.officerBookingEnabled
+            ? 'rgb(52 211 153 / 0.25)'
+            : 'rgb(251 191 36 / 0.35)',
+        }}
+        transition={{ duration: 0.26, ease: MOTION_EASE.ui }}
+        className="panel-glow flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center sm:p-5"
+      >
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            {config.officerBookingEnabled ? (
-              <Unlock className="h-4 w-4 text-emerald-200" />
-            ) : (
-              <Lock className="h-4 w-4 text-amber-300" />
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              {config.officerBookingEnabled ? (
+                <m.span
+                  key="unlock-icon"
+                  initial={{ opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.72 }}
+                  transition={{ duration: 0.16, ease: MOTION_EASE.ui }}
+                  className="inline-flex"
+                >
+                  <Unlock className="h-4 w-4 text-emerald-200" />
+                </m.span>
+              ) : (
+                <m.span
+                  key="lock-icon"
+                  initial={{ opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.72 }}
+                  transition={{ duration: 0.16, ease: MOTION_EASE.ui }}
+                  className="inline-flex"
+                >
+                  <Lock className="h-4 w-4 text-amber-300" />
+                </m.span>
+              )}
+            </AnimatePresence>
             <span className="text-[15px] font-medium text-ink">Officer Spot Booking</span>
-            <Badge
-              className={
-                config.officerBookingEnabled
-                  ? 'border-emerald-400/35 bg-emerald-500/20 text-emerald-200'
-                  : 'border-amber-400/35 bg-amber-500/20 text-amber-200'
-              }
-            >
-              {config.officerBookingEnabled ? 'Officers Can Book' : 'EB Only Freeze Active'}
-            </Badge>
+            <AnimatePresence mode="wait" initial={false}>
+              <m.span
+                key={config.officerBookingEnabled ? 'open' : 'frozen'}
+                initial={{ opacity: 0, y: 3, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -3, scale: 0.96 }}
+                transition={{ duration: 0.16, ease: MOTION_EASE.ui }}
+                className="inline-flex"
+              >
+                <Badge
+                  className={
+                    config.officerBookingEnabled
+                      ? 'border-emerald-400/35 bg-emerald-500/20 text-emerald-200'
+                      : 'border-amber-400/35 bg-amber-500/20 text-amber-200'
+                  }
+                >
+                  {config.officerBookingEnabled ? 'Officers Can Book' : 'EB Only Freeze Active'}
+                </Badge>
+              </m.span>
+            </AnimatePresence>
           </div>
           <p className="text-[13px] leading-relaxed text-muted">
             {config.officerBookingEnabled
@@ -127,7 +168,7 @@ export function LcControlsPanel({
         >
           {config.officerBookingEnabled ? 'Restrict to EB Only' : 'Restore Officer Access'}
         </Button>
-      </div>
+      </m.div>
 
       <form onSubmit={handleSubmit} className="panel space-y-4 p-4 sm:p-5">
         <div className="flex items-center gap-2 text-[15px] font-medium text-ink">

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
+import { LazyMotion, MotionConfig, m } from 'motion/react';
 import { CANONICAL_ORG_UNITS, type AccentToken, type VisibleSeatTier } from '@shared/constants';
 import type {
   GovernanceAuditTargetType,
@@ -15,6 +16,11 @@ import type {
 } from '@shared/types';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
+import { MOTION_EASE } from '../../../core/motion/tokens';
+import { useSlidingPill } from '../../../core/motion/useSlidingPill';
+
+const loadDomAnimation = () =>
+  import('../../../core/motion/domAnimation').then((mod) => mod.default);
 import {
   adminKeys,
   createAdminOrgUnit,
@@ -93,6 +99,7 @@ export function AdminPage() {
   const activeTab = tabs.some((t) => t.id === selectedTab)
     ? selectedTab
     : (tabs[0]?.id ?? 'seats');
+  const { containerRef: tabsRef, registerItem, pillStyle } = useSlidingPill(activeTab);
 
   const [auditFilter, setAuditFilter] = useState<'' | GovernanceAuditTargetType>('');
 
@@ -250,7 +257,9 @@ export function AdminPage() {
     resetSeatOverrideMutation.isPending;
 
   return (
-    <div className="animate-enter mx-auto max-w-5xl space-y-4 sm:space-y-5">
+    <LazyMotion features={loadDomAnimation} strict>
+      <MotionConfig reducedMotion="user">
+        <div className="animate-enter mx-auto max-w-5xl space-y-4 sm:space-y-5">
       <div className="panel flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
         <div className="flex items-center gap-2.5 text-[14px] text-ink-soft">
           <ShieldCheck className="h-5 w-5 text-brand-text" />
@@ -263,22 +272,31 @@ export function AdminPage() {
         </div>
 
         <div
+          ref={tabsRef}
           role="tablist"
           aria-label="Governance sections"
-          className="flex flex-wrap items-center gap-1 rounded-full border border-line bg-sunken p-1"
+          className="relative flex flex-wrap items-center gap-1 rounded-full border border-line bg-sunken p-1"
         >
+          <span
+            aria-hidden="true"
+            style={{
+              ...pillStyle,
+              boxShadow: '0 0 16px -6px rgb(229 162 36 / 0.65)',
+            }}
+          />
           {tabs.map((item) => {
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
+                ref={registerItem(item.id)}
                 type="button"
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSelectedTab(item.id)}
-                className={`min-h-10 cursor-pointer rounded-full px-3.5 text-[13px] transition-colors ${
+                className={`press relative z-10 min-h-10 cursor-pointer rounded-full px-3.5 text-[13px] transition-colors ${
                   active
-                    ? 'bg-brand font-semibold text-brand-ink shadow-[0_0_16px_-6px_rgb(229_162_36/0.65)]'
+                    ? 'font-semibold text-brand-ink'
                     : 'font-medium text-muted hover:text-ink'
                 }`}
               >
@@ -289,6 +307,13 @@ export function AdminPage() {
         </div>
       </div>
 
+      <m.div
+        key={activeTab}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: MOTION_EASE.enter }}
+        style={{ willChange: 'transform, opacity' }}
+      >
       {activeTab === 'controls' && (
         <section>
           {permissionsQuery.isLoading || !permissionsQuery.data ? (
@@ -390,6 +415,9 @@ export function AdminPage() {
           onTargetFilterChange={setAuditFilter}
         />
       )}
-    </div>
+      </m.div>
+        </div>
+      </MotionConfig>
+    </LazyMotion>
   );
 }

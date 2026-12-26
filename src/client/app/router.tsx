@@ -94,7 +94,7 @@ export function AppRouter() {
             return (
               <Route
                 key={mod.id}
-                path={mod.route}
+                path={`${mod.route}/*`}
                 element={
                   <ModuleGuard module={mod}>
                     <ModuleErrorBoundary moduleName={mod.name}>

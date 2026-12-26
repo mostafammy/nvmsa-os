@@ -15,7 +15,9 @@ export function MobileShell() {
         subtitle={activeModule?.description}
       />
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-7">
-        <Outlet />
+        <div key={activeModule?.id ?? pathname} className="animate-enter">
+          <Outlet />
+        </div>
       </main>
       <BottomNav />
     </div>

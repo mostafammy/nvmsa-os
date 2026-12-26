@@ -97,6 +97,10 @@ export function DayCell({
           ? 'ring-2 ring-brand-glow/65 ring-offset-2 ring-offset-surface'
           : ''
       }`}
+      style={{
+        transition:
+          'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, border-color 180ms ease, background-color 180ms ease',
+      }}
     >
       {slot && (
         <span

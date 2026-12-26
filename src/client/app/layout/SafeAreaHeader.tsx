@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { LogIn, UserCheck } from 'lucide-react';
 import { useSession } from '../../core/auth/useSession';
+import { bindDockRow } from '../../core/motion/dock-magnify';
 import { Button } from '../../ui/Button';
 import { getVisibleModules } from '../modules.registry';
 
@@ -28,7 +29,9 @@ interface SafeAreaHeaderProps {
 export function SafeAreaHeader({ title, subtitle }: SafeAreaHeaderProps) {
   const { user } = useSession();
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
+  const [hasAuthOpened, setHasAuthOpened] = useState(false);
   const [cairoTime, setCairoTime] = useState<string>(() => formatCairoClock());
+  const navDockRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setCairoTime(formatCairoClock()), 30_000);
@@ -36,6 +39,15 @@ export function SafeAreaHeader({ title, subtitle }: SafeAreaHeaderProps) {
   }, []);
 
   const visibleModules = getVisibleModules(user);
+
+  useEffect(() => {
+    if (!navDockRef.current || visibleModules.length <= 1) return;
+    return bindDockRow(navDockRef.current, {
+      radius: 120,
+      maxBoost: 0.08,
+      maxLiftPx: 2,
+    });
+  }, [visibleModules.length]);
 
   const badgeText =
     user?.tier === 'super_admin' ? 'System' : user?.seatCode ?? '';
@@ -73,20 +85,26 @@ export function SafeAreaHeader({ title, subtitle }: SafeAreaHeaderProps) {
 
           <div className="flex shrink-0 items-center gap-2.5">
             {visibleModules.length > 1 && (
-              <nav aria-label="Primary modules" className="hidden items-center gap-1 rounded-full border border-line bg-surface/80 p-1 lg:flex">
+              <nav
+                ref={navDockRef}
+                aria-label="Primary modules"
+                className="hidden items-center gap-1 rounded-full border border-line bg-surface/80 p-1 lg:flex"
+              >
                 {visibleModules.map((mod) => {
                   const Icon = mod.icon;
                   return (
                     <NavLink
                       key={mod.id}
                       to={mod.route}
+                      data-dock-item
                       className={({ isActive }) =>
-                        `inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-colors duration-150 ${
+                        `press inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-colors duration-150 ${
                           isActive
                             ? 'bg-brand text-brand-ink font-semibold shadow-[0_0_16px_-6px_rgb(229_162_36/0.65)]'
                             : 'text-ink-soft hover:bg-white/[0.06] hover:text-ink'
                         }`
                       }
+                      style={{ willChange: 'transform', transformOrigin: 'center bottom' }}
                     >
                       <Icon className="h-4 w-4" />
                       <span>{mod.shortLabel}</span>
@@ -112,7 +130,10 @@ export function SafeAreaHeader({ title, subtitle }: SafeAreaHeaderProps) {
               variant={user ? 'secondary' : 'primary'}
               size="sm"
               className="shrink-0"
-              onClick={() => setAuthSheetOpen(true)}
+              onClick={() => {
+                setHasAuthOpened(true);
+                setAuthSheetOpen(true);
+              }}
             >
               {user ? (
                 <>
@@ -130,7 +151,7 @@ export function SafeAreaHeader({ title, subtitle }: SafeAreaHeaderProps) {
         </div>
       </header>
 
-      {authSheetOpen && (
+      {hasAuthOpened && (
         <Suspense fallback={null}>
           <LazySignInSheet open={authSheetOpen} onClose={() => setAuthSheetOpen(false)} />
         </Suspense>

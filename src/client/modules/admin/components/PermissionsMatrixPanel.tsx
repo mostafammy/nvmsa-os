@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { RotateCcw, Shield } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import {
   CONFIGURABLE_CAPABILITIES,
   PRESIDENT_LOCKED_CAPABILITIES,
@@ -14,6 +15,7 @@ import type {
   UpdateSeatOverrideInput,
   UpdateTierPolicyInput,
 } from '@shared/types';
+import { MOTION_EASE } from '../../../core/motion/tokens';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
 
@@ -48,7 +50,7 @@ function CapabilityTogglePill({
       aria-pressed={enabled}
       title={locked ? 'Required governance safeguard for President' : label}
       onClick={onClick}
-      className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition-colors ${
+      className={`press inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition-colors ${
         locked
           ? 'cursor-not-allowed border-brand-glow/30 bg-brand-soft text-brand-text opacity-35'
           : enabled
@@ -56,8 +58,30 @@ function CapabilityTogglePill({
             : 'cursor-pointer border-line bg-sunken text-muted hover:border-line-strong hover:text-ink'
       }`}
     >
-      <span>{enabled ? 'Allowed' : 'Blocked'}</span>
-      {overridden && <span className="h-1.5 w-1.5 rounded-full bg-brand-glow" aria-label="Overridden" />}
+      <AnimatePresence mode="wait" initial={false}>
+        <m.span
+          key={enabled ? 'allowed' : 'blocked'}
+          initial={{ opacity: 0, y: 3 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -3 }}
+          transition={{ duration: 0.13, ease: MOTION_EASE.ui }}
+        >
+          {enabled ? 'Allowed' : 'Blocked'}
+        </m.span>
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {overridden && (
+          <m.span
+            key="override-dot"
+            initial={{ opacity: 0, scale: 0 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0 }}
+            transition={{ duration: 0.18, ease: MOTION_EASE.enter }}
+            className="h-1.5 w-1.5 rounded-full bg-brand-glow"
+            aria-label="Overridden"
+          />
+        )}
+      </AnimatePresence>
     </button>
   );
 }

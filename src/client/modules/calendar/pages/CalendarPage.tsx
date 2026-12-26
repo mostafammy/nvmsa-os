@@ -437,11 +437,16 @@ export function CalendarPage() {
             data-unit-filter="ALL"
             aria-pressed={unitFilter === 'ALL'}
             onClick={() => setUnitFilter('ALL')}
-            className={`press inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border px-4 text-[13px] ${
+            className={`press inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border px-4 text-[13px] transition-colors ${
               unitFilter === 'ALL'
                 ? 'border-brand-glow/65 bg-brand font-semibold text-brand-ink shadow-[0_0_22px_-6px_rgb(229_162_36/0.6)]'
                 : 'border-line bg-surface/90 font-medium text-ink-soft hover:border-line-strong hover:text-ink'
             }`}
+            style={{
+              transform: unitFilter === 'ALL' ? 'scale(1.03)' : 'scale(1)',
+              transition:
+                'transform 180ms cubic-bezier(0.34, 1.4, 0.64, 1), background-color 180ms ease, color 180ms ease, border-color 180ms ease',
+            }}
           >
             All
           </button>
@@ -455,15 +460,24 @@ export function CalendarPage() {
                 data-unit-filter={unit.id}
                 aria-pressed={active}
                 onClick={() => setUnitFilter(unit.id)}
-                className={`press inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border px-3.5 text-[13px] ${
+                className={`press inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors ${
                   active
                     ? 'border-brand-glow/65 bg-brand font-semibold text-brand-ink shadow-[0_0_22px_-6px_rgb(229_162_36/0.6)]'
                     : 'border-line bg-surface/90 font-medium text-ink-soft hover:border-line-strong hover:text-ink'
                 }`}
+                style={{
+                  transform: active ? 'scale(1.03)' : 'scale(1)',
+                  transition:
+                    'transform 180ms cubic-bezier(0.34, 1.4, 0.64, 1), background-color 180ms ease, color 180ms ease, border-color 180ms ease',
+                }}
               >
                 <span
                   aria-hidden="true"
                   className={`h-2 w-2 rounded-full ${active ? 'bg-brand-ink' : palette.dotClass}`}
+                  style={{
+                    transform: active ? 'scale(1.2)' : 'scale(1)',
+                    transition: 'transform 180ms cubic-bezier(0.34, 1.4, 0.64, 1)',
+                  }}
                 />
                 <span>{unit.code}</span>
               </button>
