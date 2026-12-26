@@ -261,6 +261,10 @@ export const ConfirmProposalInputSchema = z
   })
   .optional();
 
+export const AppendProposalMembersInputSchema = z.object({
+  addMemberIds: z.array(z.string().trim().min(1).max(32)).min(1).max(30),
+});
+
 export const AssistantStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('thread'), threadId: z.string() }),
   z.object({ type: z.literal('status'), message: z.string() }),

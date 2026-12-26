@@ -57,6 +57,7 @@ const LEXICON_ENTRIES: readonly NameLexiconEntry[] = [
   { canonical: 'hassan', arabic: 'حسن', variants: ['حسن', 'hassan', 'hasan', '7asan', '7assan'] },
   { canonical: 'hussein', arabic: 'حسين', variants: ['حسين', 'hussein', 'husein', 'hossein', 'hussien', 'hosny_no'] },
   { canonical: 'hosny', arabic: 'حسني', variants: ['حسني', 'hosny', 'hosni', 'husni'] },
+  { canonical: 'hany', arabic: 'هاني', variants: ['هاني', 'hany', 'hani'] },
   { canonical: 'hamdy', arabic: 'حمدي', variants: ['حمدي', 'hamdy', 'hamdi', '7amdy'] },
   { canonical: 'sameh', arabic: 'سامح', variants: ['سامح', 'sameh', 'same7', 'samih'] },
   { canonical: 'seif', arabic: 'سيف', variants: ['سيف', 'seif', 'saif', 'sayf'] },

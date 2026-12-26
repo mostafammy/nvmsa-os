@@ -166,6 +166,7 @@ export const DirectLedgerEntryInputSchema = z.object({
   memberId: z.string().trim().min(1).max(32),
   ruleId: z.string().trim().min(1).max(128),
   modifier: ScoreModifierSchema.default('NONE'),
+  eventTitle: z.string().trim().max(160).optional(),
   notes: z.string().trim().max(500).optional(),
   proofUrl: ProofUrlSchema.optional(),
   reason: z.string().trim().max(280).optional(),
