@@ -1,4 +1,4 @@
-import { MemberResolutionPipeline } from '@server/modules/assistant/tools/member-resolution/member-resolution.pipeline';
+import { MemberResolutionPipeline } from '../../../assistant/tools/member-resolution/member-resolution.pipeline';
 import type { ExtractedCandidate } from '../extractors/input-extractor.port';
 import type { ScoringMemberRow } from '../../scoring.table';
 import { BilingualDirectoryMatchRule } from './bilingual-directory.rule';

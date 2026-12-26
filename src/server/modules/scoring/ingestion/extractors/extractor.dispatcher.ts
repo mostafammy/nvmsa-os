@@ -1,4 +1,4 @@
-import { ValidationError } from '@server/core/errors/domain-errors';
+import { ValidationError } from '../../../../core/errors/domain-errors';
 import {
   AiUnstructuredTextExtractor,
   type AiUnstructuredTextExtractorConfig,

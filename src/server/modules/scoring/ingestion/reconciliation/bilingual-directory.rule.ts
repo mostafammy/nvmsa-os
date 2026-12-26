@@ -1,8 +1,8 @@
-import { MemberResolutionPipeline } from '@server/modules/assistant/tools/member-resolution/member-resolution.pipeline';
+import { MemberResolutionPipeline } from '../../../assistant/tools/member-resolution/member-resolution.pipeline';
 import type {
   MemberResolutionItem,
   MemberResolutionQuery,
-} from '@server/modules/assistant/tools/member-resolution/types';
+} from '../../../assistant/tools/member-resolution/types';
 import type { ScoringMemberRow } from '../../scoring.table';
 import type {
   IReconciliationRule,

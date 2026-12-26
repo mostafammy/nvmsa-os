@@ -191,6 +191,7 @@ export interface IMemberRegistryRepository {
   upsertMembersAtomic(
     rows: readonly UpsertMemberRecord[],
     audit: ScoringAuditLogRow,
+    idempotency?: IdempotencyRecordInput,
   ): Promise<{ created: number; updated: number }>;
   updateMemberAtomic(
     id: string,

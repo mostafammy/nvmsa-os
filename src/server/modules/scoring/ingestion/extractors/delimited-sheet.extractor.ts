@@ -5,7 +5,7 @@ import {
   resolveCanonicalOrgUnitId,
   type MembershipStatus,
 } from '@shared/constants';
-import { ValidationError } from '@server/core/errors/domain-errors';
+import { ValidationError } from '../../../../core/errors/domain-errors';
 import {
   MAX_EXTRACTED_CANDIDATES,
   type ExtractedCandidate,

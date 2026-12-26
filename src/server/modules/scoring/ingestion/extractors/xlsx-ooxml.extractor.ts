@@ -1,4 +1,4 @@
-import { ValidationError } from '@server/core/errors/domain-errors';
+import { ValidationError } from '../../../../core/errors/domain-errors';
 import { mapTabularRowsToCandidates } from './delimited-sheet.extractor';
 import {
   MAX_XLSX_UPLOAD_BYTES,

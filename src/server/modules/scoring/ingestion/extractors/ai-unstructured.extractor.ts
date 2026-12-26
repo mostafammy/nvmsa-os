@@ -3,8 +3,8 @@ import { generateObject } from 'ai';
 import { z } from 'zod';
 import { MEMBERSHIP_STATUSES, resolveCanonicalOrgUnitId } from '@shared/constants';
 import { wrapUntrustedData } from '@shared/domain/assistant';
-import { ValidationError } from '@server/core/errors/domain-errors';
-import { DEFAULT_GEMINI_FAST_MODEL_ID } from '@server/modules/assistant/tools/member-resolution/ai-resolvers/gemini-flash-lite.resolver';
+import { ValidationError } from '../../../../core/errors/domain-errors';
+import { DEFAULT_GEMINI_FAST_MODEL_ID } from '../../../assistant/tools/member-resolution/ai-resolvers/gemini-flash-lite.resolver';
 import {
   MAX_EXTRACTED_CANDIDATES,
   type ExtractedCandidate,

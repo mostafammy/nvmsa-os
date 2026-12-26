@@ -15,3 +15,4 @@ export * from './policies/hybrid-duplicate-guard.service';
 export * from './policies/ai-adjudicators/gemini-duplicate.adjudicator';
 export * from './policies/ai-adjudicators/groq-duplicate.adjudicator';
 export * from './policies/ai-adjudicators/duplicate-adjudicator.factory';
+export * from './ingestion';
