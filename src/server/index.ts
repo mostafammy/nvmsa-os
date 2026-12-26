@@ -6,7 +6,9 @@ import { errorHandler } from './core/middleware/error-handler';
 import { requestLogger } from './core/middleware/request-logger';
 import { securityHeaders } from './core/middleware/security-headers';
 import { adminRoutes } from './modules/admin';
+import { assistantRoutes } from './modules/assistant';
 import { calendarRoutes } from './modules/calendar';
+import { scoringRoutes } from './modules/scoring';
 
 const apiV1 = new Hono<AppEnv>()
   .get('/health', async (c) => {
@@ -57,7 +59,9 @@ const apiV1 = new Hono<AppEnv>()
     return c.json({ user: c.get('user'), authOutcome: c.get('authOutcome') });
   })
   .route('/calendar', calendarRoutes)
-  .route('/admin', adminRoutes);
+  .route('/admin', adminRoutes)
+  .route('/scoring', scoringRoutes)
+  .route('/assistant', assistantRoutes);
 
 function resolveRedirectPath(pathname: string): string | null {
   if (pathname === '/ar') {
@@ -67,6 +71,9 @@ function resolveRedirectPath(pathname: string): string | null {
     return `/nvmsaOs${pathname}`;
   }
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return `/nvmsaOs${pathname}`;
+  }
+  if (pathname === '/scoring' || pathname.startsWith('/scoring/')) {
     return `/nvmsaOs${pathname}`;
   }
   if (pathname === '/app' || pathname.startsWith('/app/')) {
