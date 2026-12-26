@@ -25,7 +25,7 @@ export function BottomNav() {
     >
       <div
         className={`pointer-events-auto relative mx-auto grid rounded-full border border-line-strong bg-surface/90 p-1.5 shadow-[0_18px_40px_-14px_rgb(0_0_0/0.85)] backdrop-blur-2xl ${
-          isCompact ? 'max-w-[23rem]' : 'max-w-xs'
+          isCompact ? 'max-w-sm' : 'max-w-xs'
         }`}
         style={{ gridTemplateColumns: `repeat(${visibleModules.length}, minmax(0, 1fr))` }}
       >

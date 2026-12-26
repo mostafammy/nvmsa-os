@@ -56,7 +56,7 @@ export function LeaderboardPage() {
   return (
     <LazyMotion features={loadDomAnimation} strict>
       <MotionConfig reducedMotion="user">
-        <section className="panel space-y-5 p-5 sm:p-6">
+        <section className="panel space-y-5 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand-text">
@@ -111,9 +111,9 @@ export function LeaderboardPage() {
 
           {leaderboardQuery.isLoading ? (
             <div className="space-y-2" aria-busy="true" aria-label="Loading leaderboard">
-              <div className="skeleton h-14 w-full" />
-              <div className="skeleton h-14 w-full" />
-              <div className="skeleton h-14 w-full" />
+              <div className="skeleton h-12 w-full" />
+              <div className="skeleton h-12 w-full" />
+              <div className="skeleton h-12 w-full" />
             </div>
           ) : leaderboardQuery.isError ? (
             <div className="rounded-2xl border border-red-400/35 bg-elevated p-6 text-center">
@@ -124,7 +124,7 @@ export function LeaderboardPage() {
               </p>
               <Button
                 size="sm"
-                className="mt-4"
+                className="mt-5"
                 onClick={() => void leaderboardQuery.refetch()}
               >
                 Retry
