@@ -1,53 +1,37 @@
-import { useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, Upload } from 'lucide-react';
-import { parseRegistryImportText } from '@shared/domain/scoring';
-import type { ImportMemberRow } from '@shared/types';
+import { Languages, RefreshCw } from 'lucide-react';
+import type { IngestAnalyzeResponse } from '@shared/types';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
 import {
+  auditMissingRegistryAliases,
   fetchRegistryMembers,
-  importRegistryMembers,
   reconcileScoringSummaries,
   scoringKeys,
   updateRegistryMember,
 } from '../api/scoring.queries';
+
+const LazySmartIngestWorkbench = lazy(() =>
+  import('../components/ingestion/SmartIngestWorkbench').then((m) => ({
+    default: m.SmartIngestWorkbench,
+  })),
+);
 
 export function ScoringRegistryView() {
   const { user } = useSession();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const userId = user?.id ?? 'anon';
-  const [csvText, setCsvText] = useState('');
+  const workbenchRef = useRef<HTMLElement>(null);
+  const [externalAnalysis, setExternalAnalysis] = useState<IngestAnalyzeResponse | null>(null);
 
   const registryQuery = useQuery({
     queryKey: scoringKeys.registry(userId),
     queryFn: fetchRegistryMembers,
     enabled: Boolean(user?.capabilities.canManageScoringRegistry),
-  });
-
-  const importMutation = useMutation({
-    mutationFn: ({ members, dryRun }: { members: ImportMemberRow[]; dryRun: boolean }) =>
-      importRegistryMembers({ members, dryRun }),
-    onSuccess: (res) => {
-      if (res.errors.length > 0) {
-        pushToast(`${res.errors.length} validation errors found`, 'error');
-        return;
-      }
-      pushToast(
-        res.dryRun
-          ? `Dry run OK: ${res.toCreate} create, ${res.toUpdate} update`
-          : `Imported ${res.toCreate} new, ${res.toUpdate} updated`,
-        'success',
-      );
-      if (!res.dryRun) {
-        setCsvText('');
-        void queryClient.invalidateQueries({ queryKey: scoringKeys.registry(userId) });
-      }
-    },
-    onError: (err) => pushToast(err.message, 'error'),
   });
 
   const toggleEligibility = useMutation({
@@ -67,62 +51,77 @@ export function ScoringRegistryView() {
     onError: (err) => pushToast(err.message, 'error'),
   });
 
-  const handleImport = (dryRun: boolean) => {
-    const members: ImportMemberRow[] = parseRegistryImportText(csvText);
-    if (members.length === 0) {
-      pushToast('Paste 5-column CSV or direct rows from Members Directory sheet', 'error');
-      return;
-    }
-    importMutation.mutate({ members, dryRun });
-  };
+  const aliasAuditMutation = useMutation({
+    mutationFn: () => auditMissingRegistryAliases(),
+    onSuccess: (res) => {
+      if (res.items.length === 0) {
+        pushToast('All active members already have bilingual aliases', 'success');
+        return;
+      }
+      setExternalAnalysis(res);
+      pushToast(`Found ${res.items.length} member(s) missing bilingual aliases`, 'success');
+      workbenchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    onError: (err) => pushToast(err.message, 'error'),
+  });
+
+  const handleExternalAnalysisConsumed = useCallback(() => {
+    setExternalAnalysis(null);
+  }, []);
 
   return (
     <div className="space-y-5">
-      <section className="panel space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section ref={workbenchRef} className="panel space-y-4 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-display text-[17px] font-medium text-ink">
-              Bulk Import 26–27 Membership Registry
+              Smart Member Ingest Workbench
             </h3>
             <p className="text-[12px] text-muted">
-              Paste 5-column CSV (<code className="font-mono">id,fullName,email,orgUnitId,status</code>) or copy-paste directly from the Members Directory Google Sheet tab (aliases like CBSD/RSD/SCOPE/SCORE auto-map).
+              Paste raw Arabic/English lists, drop <code className="font-mono">.xlsx</code> /{' '}
+              <code className="font-mono">.csv</code> / <code className="font-mono">.tsv</code>{' '}
+              sheets, or add one member with automatic matching, typo detection, and bilingual alias enrichment.
             </p>
           </div>
-          {user?.capabilities.canApproveScores && (
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               size="sm"
-              disabled={reconcileMutation.isPending}
-              onClick={() => reconcileMutation.mutate()}
+              disabled={aliasAuditMutation.isPending}
+              onClick={() => aliasAuditMutation.mutate()}
             >
-              <RefreshCw className="h-4 w-4" />
-              Reconcile Summaries
+              <Languages className="h-4 w-4" />
+              {aliasAuditMutation.isPending ? 'Auditing…' : 'Audit Missing Aliases'}
             </Button>
-          )}
+            {user?.capabilities.canApproveScores && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={reconcileMutation.isPending}
+                onClick={() => reconcileMutation.mutate()}
+              >
+                <RefreshCw className="h-4 w-4" />
+                Reconcile Summaries
+              </Button>
+            )}
+          </div>
         </div>
 
-        <textarea
-          className="field font-mono text-[12px]"
-          rows={4}
-          placeholder={`NVMSA-2627-001,Sara Ahmed,sara@nvmsa.org,SCOME,ACTIVE\nNVMSA-2627-002,Ali Hassan,ali@nvmsa.org,SCOPH,ACTIVE`}
-          value={csvText}
-          onChange={(e) => setCsvText(e.target.value)}
-        />
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={importMutation.isPending}
-            onClick={() => handleImport(true)}
-          >
-            Preview (Dry Run)
-          </Button>
-          <Button size="sm" disabled={importMutation.isPending} onClick={() => handleImport(false)}>
-            <Upload className="h-4 w-4" />
-            Import Members
-          </Button>
-        </div>
+        <Suspense
+          fallback={
+            <div
+              className="skeleton h-20 w-full rounded-2xl"
+              aria-busy="true"
+              aria-label="Loading Smart Ingest Workbench"
+            />
+          }
+        >
+          <LazySmartIngestWorkbench
+            externalAnalysis={externalAnalysis}
+            externalSourceLabel="Loaded alias audit results — review and commit bilingual aliases"
+            onExternalAnalysisConsumed={handleExternalAnalysisConsumed}
+          />
+        </Suspense>
       </section>
 
       <section className="panel space-y-3 p-5">

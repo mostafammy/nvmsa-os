@@ -4,6 +4,10 @@ import type {
   DirectLedgerEntryInput,
   ImportMembersInput,
   ImportMembersResult,
+  IngestAnalyzeJsonInput,
+  IngestAnalyzeResponse,
+  IngestCommitInput,
+  IngestCommitResult,
   LeaderboardResponse,
   MemberScorecardResponse,
   PublicMemberProfileResponse,
@@ -217,6 +221,63 @@ export async function importRegistryMembers(
   const res = await apiClient.api.v1.scoring.admin.registry.import.$post({ json: input });
   if (!res.ok) throw await parseApiError(res, 'Could not import members');
   return (await res.json()) as ImportMembersResult;
+}
+
+export async function analyzeRegistryIngestionText(
+  input: IngestAnalyzeJsonInput,
+): Promise<IngestAnalyzeResponse> {
+  const res = await fetch('/api/v1/scoring/admin/registry/ingest/analyze', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseApiError(res, 'Could not analyze member input');
+  return (await res.json()) as IngestAnalyzeResponse;
+}
+
+export async function analyzeRegistryIngestionFile(
+  file: File,
+  defaultOrgUnitId?: string,
+): Promise<IngestAnalyzeResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const trimmedOrg = defaultOrgUnitId?.trim();
+  if (trimmedOrg) {
+    formData.append('defaultOrgUnitId', trimmedOrg.toUpperCase());
+  }
+  const res = await fetch('/api/v1/scoring/admin/registry/ingest/analyze', {
+    method: 'POST',
+    credentials: 'include',
+    body: formData,
+  });
+  if (!res.ok) throw await parseApiError(res, 'Could not analyze uploaded file');
+  return (await res.json()) as IngestAnalyzeResponse;
+}
+
+export async function commitRegistryIngestion(
+  input: IngestCommitInput,
+): Promise<IngestCommitResult> {
+  const res = await fetch('/api/v1/scoring/admin/registry/ingest/commit', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'content-type': 'application/json',
+      'Idempotency-Key': createIdempotencyKey(),
+    },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseApiError(res, 'Could not commit member ingestion');
+  return (await res.json()) as IngestCommitResult;
+}
+
+export async function auditMissingRegistryAliases(): Promise<IngestAnalyzeResponse> {
+  const res = await fetch('/api/v1/scoring/admin/registry/ingest/audit-aliases', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (!res.ok) throw await parseApiError(res, 'Could not audit missing aliases');
+  return (await res.json()) as IngestAnalyzeResponse;
 }
 
 export async function updateRegistryMember(
