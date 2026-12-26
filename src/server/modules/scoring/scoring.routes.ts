@@ -98,38 +98,36 @@ function hasAllowedIngestExtension(filename: string): boolean {
   return ALLOWED_INGEST_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
-async function parseAnalyzeRequestInput(c: Context<AppEnv>): Promise<ExtractionInput> {
-  const contentType = c.req.header('content-type')?.toLowerCase() ?? '';
-
-  if (contentType.includes('multipart/form-data')) {
-    const formData = await c.req.formData();
-    const fileEntry = formData.get('file');
-    if (!(fileEntry instanceof File)) {
-      throw new ValidationError('Missing file upload in multipart field "file"');
-    }
-    if (!hasAllowedIngestExtension(fileEntry.name)) {
-      throw new ValidationError('Unsupported file type. Upload a .xlsx, .csv, or .tsv file.');
-    }
-    if (fileEntry.size === 0) {
-      throw new ValidationError('Uploaded file is empty');
-    }
-    if (fileEntry.size > MAX_XLSX_UPLOAD_BYTES) {
-      throw new ValidationError('Uploaded file exceeds maximum allowed size of 2 MB');
-    }
-    const rawDefaultOrg = formData.get('defaultOrgUnitId');
-    const defaultOrgUnitId =
-      typeof rawDefaultOrg === 'string' && rawDefaultOrg.trim().length > 0
-        ? rawDefaultOrg.trim().toUpperCase()
-        : undefined;
-    const bytes = new Uint8Array(await fileEntry.arrayBuffer());
-    return {
-      kind: 'file',
-      filename: fileEntry.name,
-      bytes,
-      defaultOrgUnitId,
-    };
+async function parseMultipartAnalyzeInput(c: Context<AppEnv>): Promise<ExtractionInput> {
+  const formData = await c.req.formData();
+  const fileEntry = formData.get('file');
+  if (!(fileEntry instanceof File)) {
+    throw new ValidationError('Missing file upload in multipart field "file"');
   }
+  if (!hasAllowedIngestExtension(fileEntry.name)) {
+    throw new ValidationError('Unsupported file type. Upload a .xlsx, .csv, or .tsv file.');
+  }
+  if (fileEntry.size === 0) {
+    throw new ValidationError('Uploaded file is empty');
+  }
+  if (fileEntry.size > MAX_XLSX_UPLOAD_BYTES) {
+    throw new ValidationError('Uploaded file exceeds maximum allowed size of 2 MB');
+  }
+  const rawDefaultOrg = formData.get('defaultOrgUnitId');
+  const defaultOrgUnitId =
+    typeof rawDefaultOrg === 'string' && rawDefaultOrg.trim().length > 0
+      ? rawDefaultOrg.trim().toUpperCase()
+      : undefined;
+  const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+  return {
+    kind: 'file',
+    filename: fileEntry.name,
+    bytes,
+    defaultOrgUnitId,
+  };
+}
 
+async function parseJsonAnalyzeInput(c: Context<AppEnv>): Promise<ExtractionInput> {
   const contentLength = Number.parseInt(c.req.header('content-length') ?? '', 10);
   if (Number.isFinite(contentLength) && contentLength > MAX_INGEST_JSON_BYTES) {
     throw new ValidationError('JSON payload exceeds maximum allowed size of 250 KB');
@@ -160,6 +158,14 @@ async function parseAnalyzeRequestInput(c: Context<AppEnv>): Promise<ExtractionI
     mode: validated.data.mode,
     defaultOrgUnitId: validated.data.defaultOrgUnitId,
   };
+}
+
+async function parseAnalyzeRequestInput(c: Context<AppEnv>): Promise<ExtractionInput> {
+  const contentType = c.req.header('content-type')?.toLowerCase() ?? '';
+  if (contentType.includes('multipart/form-data')) {
+    return parseMultipartAnalyzeInput(c);
+  }
+  return parseJsonAnalyzeInput(c);
 }
 
 function scheduleBackground(c: Context<AppEnv>, work: Promise<unknown>): void {

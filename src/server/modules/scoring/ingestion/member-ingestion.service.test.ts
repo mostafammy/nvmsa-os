@@ -86,7 +86,7 @@ const MEMBER_ACTOR = makeActor('member', 'MEMBER');
 function makeStubExtractor(result: ExtractionResult): InputExtractorDispatcher {
   const strategy: IInputExtractorStrategy = {
     canHandle: () => true,
-    extract: async (_input: ExtractionInput) => result,
+    extract: async () => result,
   };
   return new InputExtractorDispatcher({ strategies: [strategy] });
 }
@@ -638,5 +638,85 @@ describe('MemberIngestionService', () => {
     // Zero email PII sent during audit
     const sentPayload = JSON.stringify(llmSpy.mock.calls);
     expect(sentPayload).not.toContain('@');
+  });
+
+  it('rejects duplicate UPDATE decisions targeting the same member ID in a single commit', async () => {
+    const repo = new InMemoryScoringRepository({ orgUnits: SEED_UNITS, members: seedMembers });
+    const service = new MemberIngestionService(
+      repo,
+      repo,
+      repo,
+      makeStubExtractor({ source: 'csv', candidates: [], aiUsed: false, aiFallbackReason: null }),
+      new ReconciliationChain(),
+      makeStubAliasGenerator(),
+    );
+
+    await expect(
+      service.commit(
+        {
+          source: 'csv',
+          decisions: [
+            {
+              clientKey: 'row-1',
+              action: 'UPDATE',
+              targetMemberId: 'NVMSA-2627-010',
+              fullName: 'Ahmed Mohamed Hassan',
+              email: 'ahmed.hassan@nvmsa.org',
+              orgUnitId: 'SCORP',
+              membershipStatus: 'ACTIVE',
+              searchAliases: ['alias one'],
+            },
+            {
+              clientKey: 'row-2',
+              action: 'UPDATE',
+              targetMemberId: 'nvmsa-2627-010',
+              fullName: 'Ahmed Mohamed Hassan',
+              email: 'ahmed.hassan@nvmsa.org',
+              orgUnitId: 'SCOME',
+              membershipStatus: 'ACTIVE',
+              searchAliases: ['alias two'],
+            },
+          ],
+        },
+        MANAGER_ACTOR,
+        { requestId: 'req-dup-upd', routeKey: 'POST /scoring/admin/registry/ingest/commit' },
+      ),
+    ).rejects.toThrow(ValidationError);
+
+    expect(repo.auditLogs).toHaveLength(0);
+    expect((await repo.findMemberById('NVMSA-2627-010'))!.orgUnitId).toBe('SCORA');
+  });
+
+  it('fails loudly when the member directory hits the 500-member ingestion safety cap', async () => {
+    const oversized = Array.from({ length: 500 }, (_, i) =>
+      makeMember({
+        id: `NVMSA-2627-${String(i + 1).padStart(3, '0')}`,
+        fullName: `Member ${i + 1}`,
+        email: `member${i + 1}@nvmsa.org`,
+      }),
+    );
+    const repo = new InMemoryScoringRepository({ orgUnits: SEED_UNITS, members: oversized });
+    const service = new MemberIngestionService(
+      repo,
+      repo,
+      repo,
+      makeStubExtractor({ source: 'csv', candidates: [], aiUsed: false, aiFallbackReason: null }),
+      new ReconciliationChain(),
+      makeStubAliasGenerator(),
+    );
+
+    await expect(
+      service.analyze({ kind: 'text', rawText: 'x', mode: 'auto' }, MANAGER_ACTOR),
+    ).rejects.toThrow('Member directory exceeds ingestion safety cap (500 members)');
+    await expect(
+      service.commit(
+        { source: 'csv', decisions: [{ clientKey: 'row-1', action: 'SKIP' }] },
+        MANAGER_ACTOR,
+        { requestId: 'req-cap', routeKey: 'POST /scoring/admin/registry/ingest/commit' },
+      ),
+    ).rejects.toThrow('Member directory exceeds ingestion safety cap (500 members)');
+    await expect(service.auditMissingAliases(MANAGER_ACTOR)).rejects.toThrow(
+      'Member directory exceeds ingestion safety cap (500 members)',
+    );
   });
 });

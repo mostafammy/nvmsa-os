@@ -367,23 +367,185 @@ interface PreparedCommitPlan {
   errors: IngestCommitError[];
 }
 
+interface ValidatedCommitFields {
+  readonly fullName: string;
+  readonly email: string;
+  readonly orgUnitId: string;
+}
+
+function validateCommitDecision(
+  decision: IngestCommitInput['decisions'][number],
+  activeOrgUnits: ReadonlySet<string>,
+): ValidatedCommitFields | IngestCommitError {
+  const memberId = decision.targetMemberId ?? decision.id ?? null;
+  const fullName = decision.fullName.trim();
+  if (fullName.length < MIN_FULL_NAME_LENGTH) {
+    return {
+      clientKey: decision.clientKey,
+      memberId,
+      message: 'Full name must be at least 2 characters',
+    };
+  }
+
+  const emailInfo = validateAndSuggestEmail(decision.email);
+  if (!emailInfo.valid) {
+    return {
+      clientKey: decision.clientKey,
+      memberId,
+      message: `Invalid email address "${decision.email}"`,
+    };
+  }
+
+  const orgUnitId = resolveCanonicalOrgUnitId(decision.orgUnitId);
+  if (!activeOrgUnits.has(orgUnitId)) {
+    return {
+      clientKey: decision.clientKey,
+      memberId,
+      message: `Unknown or inactive org unit "${orgUnitId}"`,
+    };
+  }
+
+  return { fullName, email: emailInfo.normalized, orgUnitId };
+}
+
+interface CommitPlanContext {
+  readonly membersById: Map<string, ScoringMemberRow>;
+  readonly membersByEmail: Map<string, ScoringMemberRow>;
+  readonly reservedIds: Set<string>;
+  readonly claimedEmails: Map<string, string>;
+  readonly seenUpdateTargets: Set<string>;
+  readonly nowIso: string;
+}
+
+function planUpdateUpsert(
+  decision: IngestCommitInput['decisions'][number],
+  fields: ValidatedCommitFields,
+  ctx: CommitPlanContext,
+): UpsertMemberRecord | IngestCommitError {
+  const targetId = decision.targetMemberId?.trim() || decision.id?.trim() || '';
+  const existing = findMemberById(ctx.membersById, targetId);
+  if (!existing) {
+    return {
+      clientKey: decision.clientKey,
+      memberId: targetId || null,
+      message: `Member "${targetId}" not found for update`,
+    };
+  }
+
+  if (ctx.seenUpdateTargets.has(existing.id)) {
+    return {
+      clientKey: decision.clientKey,
+      memberId: existing.id,
+      message: `Duplicate update targeting member "${existing.id}" in the same commit`,
+    };
+  }
+
+  const liveEmailOwner = ctx.membersByEmail.get(fields.email);
+  const batchEmailOwner = ctx.claimedEmails.get(fields.email);
+  if (
+    (liveEmailOwner && liveEmailOwner.id !== existing.id) ||
+    (batchEmailOwner && batchEmailOwner !== existing.id)
+  ) {
+    return {
+      clientKey: decision.clientKey,
+      memberId: existing.id,
+      message: `Email "${fields.email}" is already assigned to another member`,
+    };
+  }
+
+  const existingAliases = parseSearchAliasesJson(existing.searchAliasesJson);
+  const mergedAliases = mergeSearchAliases(
+    existingAliases,
+    decision.searchAliases,
+    fields.fullName,
+    DEFAULT_MAX_SEARCH_ALIASES,
+  );
+
+  ctx.seenUpdateTargets.add(existing.id);
+  ctx.claimedEmails.set(fields.email, existing.id);
+
+  return {
+    id: existing.id,
+    fullName: fields.fullName,
+    normalizedName: normalizeArabicEnglishName(fields.fullName),
+    searchAliasesJson: serializeSearchAliases(mergedAliases),
+    email: fields.email,
+    orgUnitId: fields.orgUnitId,
+    membershipStatus: decision.membershipStatus,
+    scoringEligible: decision.scoringEligible ?? existing.scoringEligible,
+    isActive: existing.isActive,
+    nowIso: ctx.nowIso,
+  };
+}
+
+function planCreateUpsert(
+  decision: IngestCommitInput['decisions'][number],
+  fields: ValidatedCommitFields,
+  ctx: CommitPlanContext,
+): UpsertMemberRecord | IngestCommitError {
+  if (ctx.membersByEmail.has(fields.email) || ctx.claimedEmails.has(fields.email)) {
+    return {
+      clientKey: decision.clientKey,
+      memberId: decision.id ?? null,
+      message: `Email "${fields.email}" is already assigned to another member`,
+    };
+  }
+
+  const requestedId = decision.id?.trim() ?? '';
+  const finalId =
+    requestedId && !ctx.reservedIds.has(requestedId.toUpperCase())
+      ? requestedId
+      : allocateNextMemberIds(ctx.reservedIds, 1)[0]!;
+
+  ctx.reservedIds.add(finalId.toUpperCase());
+  ctx.claimedEmails.set(fields.email, finalId);
+
+  const aliases = mergeSearchAliases(
+    [],
+    decision.searchAliases,
+    fields.fullName,
+    DEFAULT_MAX_SEARCH_ALIASES,
+  );
+  const defaultEligible = !INELIGIBLE_MEMBERSHIP_STATUSES.includes(decision.membershipStatus);
+
+  return {
+    id: finalId,
+    fullName: fields.fullName,
+    normalizedName: normalizeArabicEnglishName(fields.fullName),
+    searchAliasesJson: serializeSearchAliases(aliases),
+    email: fields.email,
+    orgUnitId: fields.orgUnitId,
+    membershipStatus: decision.membershipStatus,
+    scoringEligible: decision.scoringEligible ?? defaultEligible,
+    isActive: true,
+    nowIso: ctx.nowIso,
+  };
+}
+
+function isCommitError(value: unknown): value is IngestCommitError {
+  return typeof value === 'object' && value !== null && 'message' in value && 'clientKey' in value;
+}
+
 function buildCommitPlan(params: {
   decisions: IngestCommitInput['decisions'];
   directory: readonly ScoringMemberRow[];
   activeOrgUnits: ReadonlySet<string>;
   nowIso: string;
 }): PreparedCommitPlan {
-  const membersById = new Map<string, ScoringMemberRow>();
-  const membersByEmail = new Map<string, ScoringMemberRow>();
-  const reservedIds = new Set<string>();
-
+  const ctx: CommitPlanContext = {
+    membersById: new Map(),
+    membersByEmail: new Map(),
+    reservedIds: new Set(),
+    claimedEmails: new Map(),
+    seenUpdateTargets: new Set(),
+    nowIso: params.nowIso,
+  };
   for (const row of params.directory) {
-    membersById.set(row.id, row);
-    reservedIds.add(row.id.trim().toUpperCase());
-    membersByEmail.set(row.email.trim().toLowerCase(), row);
+    ctx.membersById.set(row.id, row);
+    ctx.reservedIds.add(row.id.trim().toUpperCase());
+    ctx.membersByEmail.set(row.email.trim().toLowerCase(), row);
   }
 
-  const claimedEmails = new Map<string, string>();
   const upserts: UpsertMemberRecord[] = [];
   const createdIds: string[] = [];
   const updatedIds: string[] = [];
@@ -396,125 +558,84 @@ function buildCommitPlan(params: {
       continue;
     }
 
-    const fullName = decision.fullName.trim();
-    if (fullName.length < MIN_FULL_NAME_LENGTH) {
-      errors.push({
-        clientKey: decision.clientKey,
-        memberId: decision.targetMemberId ?? decision.id ?? null,
-        message: 'Full name must be at least 2 characters',
-      });
-      continue;
-    }
-
-    const emailInfo = validateAndSuggestEmail(decision.email);
-    if (!emailInfo.valid) {
-      errors.push({
-        clientKey: decision.clientKey,
-        memberId: decision.targetMemberId ?? decision.id ?? null,
-        message: `Invalid email address "${decision.email}"`,
-      });
-      continue;
-    }
-    const email = emailInfo.normalized;
-
-    const canonicalOrgUnitId = resolveCanonicalOrgUnitId(decision.orgUnitId);
-    if (!params.activeOrgUnits.has(canonicalOrgUnitId)) {
-      errors.push({
-        clientKey: decision.clientKey,
-        memberId: decision.targetMemberId ?? decision.id ?? null,
-        message: `Unknown or inactive org unit "${canonicalOrgUnitId}"`,
-      });
+    const validated = validateCommitDecision(decision, params.activeOrgUnits);
+    if (isCommitError(validated)) {
+      errors.push(validated);
       continue;
     }
 
     if (decision.action === 'UPDATE') {
-      const targetId = decision.targetMemberId?.trim() || decision.id?.trim() || '';
-      const existing = findMemberById(membersById, targetId);
-      if (!existing) {
-        errors.push({
-          clientKey: decision.clientKey,
-          memberId: targetId || null,
-          message: `Member "${targetId}" not found for update`,
-        });
-        continue;
+      const planned = planUpdateUpsert(decision, validated, ctx);
+      if (isCommitError(planned)) {
+        errors.push(planned);
+      } else {
+        updatedIds.push(planned.id);
+        upserts.push(planned);
       }
-
-      const liveEmailOwner = membersByEmail.get(email);
-      const batchEmailOwner = claimedEmails.get(email);
-      if (
-        (liveEmailOwner && liveEmailOwner.id !== existing.id) ||
-        (batchEmailOwner && batchEmailOwner !== existing.id)
-      ) {
-        errors.push({
-          clientKey: decision.clientKey,
-          memberId: existing.id,
-          message: `Email "${email}" is already assigned to another member`,
-        });
-        continue;
-      }
-
-      const existingAliases = parseSearchAliasesJson(existing.searchAliasesJson);
-      const mergedAliases = mergeSearchAliases(
-        existingAliases,
-        decision.searchAliases,
-        fullName,
-        DEFAULT_MAX_SEARCH_ALIASES,
-      );
-
-      claimedEmails.set(email, existing.id);
-      updatedIds.push(existing.id);
-      upserts.push({
-        id: existing.id,
-        fullName,
-        normalizedName: normalizeArabicEnglishName(fullName),
-        searchAliasesJson: serializeSearchAliases(mergedAliases),
-        email,
-        orgUnitId: canonicalOrgUnitId,
-        membershipStatus: decision.membershipStatus,
-        scoringEligible: decision.scoringEligible ?? existing.scoringEligible,
-        isActive: existing.isActive,
-        nowIso: params.nowIso,
-      });
       continue;
     }
 
-    if (membersByEmail.has(email) || claimedEmails.has(email)) {
-      errors.push({
-        clientKey: decision.clientKey,
-        memberId: decision.id ?? null,
-        message: `Email "${email}" is already assigned to another member`,
-      });
-      continue;
+    const planned = planCreateUpsert(decision, validated, ctx);
+    if (isCommitError(planned)) {
+      errors.push(planned);
+    } else {
+      createdIds.push(planned.id);
+      upserts.push(planned);
     }
-
-    const requestedId = decision.id?.trim() ?? '';
-    const finalId =
-      requestedId && !reservedIds.has(requestedId.toUpperCase())
-        ? requestedId
-        : allocateNextMemberIds(reservedIds, 1)[0]!;
-
-    reservedIds.add(finalId.toUpperCase());
-    claimedEmails.set(email, finalId);
-    createdIds.push(finalId);
-
-    const aliases = mergeSearchAliases([], decision.searchAliases, fullName, DEFAULT_MAX_SEARCH_ALIASES);
-    const defaultEligible = !INELIGIBLE_MEMBERSHIP_STATUSES.includes(decision.membershipStatus);
-
-    upserts.push({
-      id: finalId,
-      fullName,
-      normalizedName: normalizeArabicEnglishName(fullName),
-      searchAliasesJson: serializeSearchAliases(aliases),
-      email,
-      orgUnitId: canonicalOrgUnitId,
-      membershipStatus: decision.membershipStatus,
-      scoringEligible: decision.scoringEligible ?? defaultEligible,
-      isActive: true,
-      nowIso: params.nowIso,
-    });
   }
 
   return { upserts, createdIds, updatedIds, skipped, errors };
+}
+
+function buildAuditItem(
+  row: ScoringMemberRow,
+  generatedAliases: readonly string[],
+): IngestCandidateItem {
+  const existingAliases = parseSearchAliasesJson(row.searchAliasesJson);
+  const mergedAliases = mergeSearchAliases(
+    existingAliases,
+    generatedAliases,
+    row.fullName,
+    DEFAULT_MAX_SEARCH_ALIASES,
+  );
+  const suggestedNewAliases = diffNewAliases(existingAliases, mergedAliases);
+  const hasNewAliases = suggestedNewAliases.length > 0;
+  const snapshot = toMemberSnapshot(row);
+
+  return {
+    clientKey: `audit-${row.id}`,
+    bucket: hasNewAliases ? 'ENRICH_EXISTING' : 'NO_CHANGE',
+    defaultAction: hasNewAliases ? 'UPDATE' : 'SKIP',
+    reasons: [
+      hasNewAliases
+        ? 'Missing opposite-script search alias'
+        : 'No additional bilingual aliases generated',
+    ],
+    proposed: {
+      id: row.id,
+      fullName: row.fullName,
+      email: row.email,
+      orgUnitId: row.orgUnitId,
+      membershipStatus: row.membershipStatus,
+      scoringEligible: row.scoringEligible,
+      searchAliases: mergedAliases,
+    },
+    matchedMember: snapshot,
+    candidateMatches: [snapshot],
+    fieldDiffs: hasNewAliases
+      ? [
+          {
+            field: 'searchAliases',
+            before: existingAliases.length > 0 ? existingAliases.join(', ') : null,
+            after: mergedAliases.length > 0 ? mergedAliases.join(', ') : null,
+          },
+        ]
+      : [],
+    suggestedNewAliases,
+    emailSuggestion: null,
+    missingFields: [],
+    rawSnippet: `${row.id} · ${row.fullName}`,
+  };
 }
 
 /**
@@ -552,6 +673,19 @@ export class MemberIngestionService {
     return actor;
   }
 
+  private async loadDirectory(): Promise<ScoringMemberRow[]> {
+    const directory = await this.registryRepo.listMembers({
+      includeInactive: true,
+      limit: MAX_DIRECTORY_LOAD,
+    });
+    if (directory.length >= MAX_DIRECTORY_LOAD) {
+      throw new ValidationError(
+        'Member directory exceeds ingestion safety cap (500 members). Pagination required before bulk ingestion.',
+      );
+    }
+    return directory;
+  }
+
   async analyze(
     input: ExtractionInput,
     actor: SeatSessionUser | null,
@@ -561,7 +695,7 @@ export class MemberIngestionService {
 
     const extraction = await this.extractor.extract(input, signal);
     const [directory, orgUnits] = await Promise.all([
-      this.registryRepo.listMembers({ includeInactive: true, limit: MAX_DIRECTORY_LOAD }),
+      this.loadDirectory(),
       this.readRepo.listOrgUnits(),
     ]);
     const activeOrgUnits = new Set(orgUnits.map((unit) => unit.id));
@@ -619,7 +753,7 @@ export class MemberIngestionService {
     }
 
     const [directory, orgUnits] = await Promise.all([
-      this.registryRepo.listMembers({ includeInactive: true, limit: MAX_DIRECTORY_LOAD }),
+      this.loadDirectory(),
       this.readRepo.listOrgUnits(),
     ]);
     const activeOrgUnits = new Set(orgUnits.map((unit) => unit.id));
@@ -690,10 +824,7 @@ export class MemberIngestionService {
   ): Promise<IngestAnalyzeResponse> {
     this.assertManager(actor);
 
-    const directory = await this.registryRepo.listMembers({
-      includeInactive: true,
-      limit: MAX_DIRECTORY_LOAD,
-    });
+    const directory = await this.loadDirectory();
     const missing = directory
       .filter(
         (row) =>
@@ -706,13 +837,7 @@ export class MemberIngestionService {
         source: 'alias_audit',
         aiUsed: false,
         aiFallbackReason: null,
-        summary: {
-          total: 0,
-          needsDecision: 0,
-          createNew: 0,
-          enrichExisting: 0,
-          noChange: 0,
-        },
+        summary: summarizeItems([]),
         items: [],
       };
     }
@@ -724,54 +849,9 @@ export class MemberIngestionService {
       existingAliases: parseSearchAliasesJson(row.searchAliasesJson),
     }));
     const aliasResult = await this.aliasGenerator.generateAliasesBatchWithMeta(aliasInputs, signal);
-
-    const items: IngestCandidateItem[] = missing.map((row) => {
-      const existingAliases = parseSearchAliasesJson(row.searchAliasesJson);
-      const generatedAliases = aliasResult.aliasesById.get(row.id) ?? [];
-      const mergedAliases = mergeSearchAliases(
-        existingAliases,
-        generatedAliases,
-        row.fullName,
-        DEFAULT_MAX_SEARCH_ALIASES,
-      );
-      const suggestedNewAliases = diffNewAliases(existingAliases, mergedAliases);
-      const hasNewAliases = suggestedNewAliases.length > 0;
-
-      return {
-        clientKey: `audit-${row.id}`,
-        bucket: hasNewAliases ? 'ENRICH_EXISTING' : 'NO_CHANGE',
-        defaultAction: hasNewAliases ? 'UPDATE' : 'SKIP',
-        reasons: [
-          hasNewAliases
-            ? 'Missing opposite-script search alias'
-            : 'No additional bilingual aliases generated',
-        ],
-        proposed: {
-          id: row.id,
-          fullName: row.fullName,
-          email: row.email,
-          orgUnitId: row.orgUnitId,
-          membershipStatus: row.membershipStatus,
-          scoringEligible: row.scoringEligible,
-          searchAliases: mergedAliases,
-        },
-        matchedMember: toMemberSnapshot(row),
-        candidateMatches: [toMemberSnapshot(row)],
-        fieldDiffs: hasNewAliases
-          ? [
-              {
-                field: 'searchAliases',
-                before: existingAliases.length > 0 ? existingAliases.join(', ') : null,
-                after: mergedAliases.length > 0 ? mergedAliases.join(', ') : null,
-              },
-            ]
-          : [],
-        suggestedNewAliases,
-        emailSuggestion: null,
-        missingFields: [],
-        rawSnippet: `${row.id} · ${row.fullName}`,
-      };
-    });
+    const items = missing.map((row) =>
+      buildAuditItem(row, aliasResult.aliasesById.get(row.id) ?? []),
+    );
 
     return {
       source: 'alias_audit',
