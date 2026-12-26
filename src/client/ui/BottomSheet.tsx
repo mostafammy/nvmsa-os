@@ -1,43 +1,302 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
-import { LazyMotion, MotionConfig, m } from 'motion/react';
 import { X } from 'lucide-react';
-import { MOTION_SPRINGS } from '../core/motion/tokens';
-
-const loadDomAnimation = () =>
-  import('../core/motion/domAnimation').then((mod) => mod.default);
 
 interface BottomSheetProps {
   open: boolean;
   title: string;
   subtitle?: string;
   onClose: () => void;
+  originElement?: HTMLElement | null;
   children: ReactNode;
 }
 
 const DISMISS_THRESHOLD_PX = 110;
+const MORPH_OPEN_MS = 420;
+const MORPH_CLOSE_MS = 320;
+const SHEET_OPEN_MS = 360;
+const SHEET_CLOSE_MS = 230;
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function BottomSheet({ open, title, subtitle, onClose, children }: BottomSheetProps) {
+const MORPH_OPEN_EASING = 'cubic-bezier(0.16, 1, 0.3, 1)';
+const MORPH_CLOSE_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
+const ENTER_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const EXIT_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function getLiveRect(el: HTMLElement | null | undefined): DOMRect | null {
+  if (!el || !el.isConnected) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  return r;
+}
+
+function getOriginRadiusPx(el: HTMLElement | null | undefined): string {
+  if (!el || typeof window === 'undefined') return '12px';
+  const radius = window.getComputedStyle(el).borderRadius;
+  return radius && radius !== '0px' ? radius : '12px';
+}
+
+function clearMorphStyles(panel: HTMLElement, content: HTMLElement | null): void {
+  panel.style.position = '';
+  panel.style.left = '';
+  panel.style.top = '';
+  panel.style.width = '';
+  panel.style.height = '';
+  panel.style.margin = '';
+  panel.style.borderRadius = '';
+  panel.style.overflow = '';
+  panel.style.transition = '';
+  panel.style.transform = '';
+  panel.style.opacity = '';
+  if (content) {
+    content.style.opacity = '';
+    content.style.transform = '';
+    content.style.transition = '';
+    content.style.minWidth = '';
+  }
+}
+
+export function BottomSheet({
+  open,
+  title,
+  subtitle,
+  onClose,
+  originElement,
+  children,
+}: BottomSheetProps) {
+  const backdropRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const dragStartY = useRef<number | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const activeOriginRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const [rendered, setRendered] = useState(open);
+  const [phase, setPhase] = useState<'enter' | 'open' | 'exit'>('enter');
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
+
+  onCloseRef.current = onClose;
+
+  if (open && originElement !== undefined) {
+    activeOriginRef.current = originElement;
+  }
+
+  useLayoutEffect(() => {
+    const reduced = prefersReducedMotion();
+    const panel = sheetRef.current;
+    const content = contentRef.current;
+    const backdrop = backdropRef.current;
+
+    if (open) {
+      if (!rendered) {
+        setRendered(true);
+        return;
+      }
+
+      if (!panel || !backdrop) return;
+
+      if (reduced) {
+        clearMorphStyles(panel, content);
+        backdrop.style.opacity = '1';
+        backdrop.style.transition = 'none';
+        setPhase('open');
+        return;
+      }
+
+      const sourceEl = activeOriginRef.current;
+      const originRect = getLiveRect(sourceEl);
+
+      if (originRect) {
+        // Measure natural final modal rect before overriding inline styles.
+        clearMorphStyles(panel, content);
+        const targetRect = panel.getBoundingClientRect();
+        const originRadius = getOriginRadiusPx(sourceEl);
+        const targetRadius = window.getComputedStyle(panel).borderRadius || '28px';
+
+        // Pin panel at exact source row geometry (First frame).
+        panel.style.position = 'fixed';
+        panel.style.margin = '0';
+        panel.style.left = `${originRect.left}px`;
+        panel.style.top = `${originRect.top}px`;
+        panel.style.width = `${originRect.width}px`;
+        panel.style.height = `${originRect.height}px`;
+        panel.style.borderRadius = originRadius;
+        panel.style.overflow = 'hidden';
+        panel.style.opacity = '1';
+        panel.style.transform = 'translate3d(0, 0, 0)';
+        panel.style.transition = 'none';
+
+        if (content) {
+          content.style.opacity = '0';
+          content.style.transform = 'translate3d(0, 14px, 0)';
+          content.style.transition = 'none';
+          content.style.minWidth = `${targetRect.width}px`;
+        }
+
+        backdrop.style.opacity = '0';
+        backdrop.style.transition = 'none';
+
+        // Commit initial frame before starting morph.
+        void panel.offsetWidth;
+
+        // Play morph straight into target modal geometry.
+        const geomTransition = `left ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, top ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, width ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, height ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, border-radius ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}`;
+        panel.style.transition = geomTransition;
+        panel.style.left = `${targetRect.left}px`;
+        panel.style.top = `${targetRect.top}px`;
+        panel.style.width = `${targetRect.width}px`;
+        panel.style.height = `${targetRect.height}px`;
+        panel.style.borderRadius = targetRadius;
+
+        if (content) {
+          content.style.transition = `opacity 260ms ${ENTER_EASING} 90ms, transform 340ms ${MORPH_OPEN_EASING} 70ms`;
+          content.style.opacity = '1';
+          content.style.transform = 'translate3d(0, 0, 0)';
+        }
+
+        backdrop.style.transition = `opacity 300ms ${ENTER_EASING}`;
+        backdrop.style.opacity = '1';
+
+        const settleTimer = window.setTimeout(() => {
+          if (sheetRef.current) {
+            clearMorphStyles(sheetRef.current, contentRef.current);
+          }
+          setPhase('open');
+        }, MORPH_OPEN_MS + 20);
+
+        return () => {
+          window.clearTimeout(settleTimer);
+        };
+      }
+
+      // Fallback smooth sheet entrance when no originElement is supplied.
+      clearMorphStyles(panel, content);
+      panel.style.opacity = '0';
+      panel.style.transform = 'translate3d(0, 32px, 0) scale(0.965)';
+      panel.style.transition = 'none';
+      backdrop.style.opacity = '0';
+      backdrop.style.transition = 'none';
+
+      void panel.offsetWidth;
+
+      panel.style.transition = `transform ${SHEET_OPEN_MS}ms ${ENTER_EASING}, opacity 260ms ${ENTER_EASING}`;
+      panel.style.opacity = '1';
+      panel.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      backdrop.style.transition = `opacity 280ms ${ENTER_EASING}`;
+      backdrop.style.opacity = '1';
+
+      const timer = window.setTimeout(() => {
+        setPhase('open');
+      }, SHEET_OPEN_MS + 10);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (!rendered) return;
+    if (reduced || !panel || !backdrop) {
+      setRendered(false);
+      setPhase('enter');
+      return;
+    }
+
+    setPhase('exit');
+    const sourceEl = activeOriginRef.current;
+    const originRect = getLiveRect(sourceEl);
+
+    if (originRect) {
+      const currentRect = panel.getBoundingClientRect();
+      const originRadius = getOriginRadiusPx(sourceEl);
+
+      // Pin panel at its live current box so return morph starts smoothly from exact spot.
+      panel.style.position = 'fixed';
+      panel.style.margin = '0';
+      panel.style.left = `${currentRect.left}px`;
+      panel.style.top = `${currentRect.top}px`;
+      panel.style.width = `${currentRect.width}px`;
+      panel.style.height = `${currentRect.height}px`;
+      panel.style.overflow = 'hidden';
+      panel.style.transform = 'translate3d(0, 0, 0)';
+      panel.style.transition = 'none';
+
+      if (content) {
+        content.style.minWidth = `${currentRect.width}px`;
+        content.style.transition = `opacity 110ms ${EXIT_EASING}, transform 140ms ${EXIT_EASING}`;
+        content.style.opacity = '0';
+        content.style.transform = 'translate3d(0, 8px, 0)';
+      }
+
+      void panel.offsetWidth;
+
+      const geomTransition = `left ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, top ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, width ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, height ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, border-radius ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, opacity ${MORPH_CLOSE_MS}ms ${EXIT_EASING}`;
+      panel.style.transition = geomTransition;
+      panel.style.left = `${originRect.left}px`;
+      panel.style.top = `${originRect.top}px`;
+      panel.style.width = `${originRect.width}px`;
+      panel.style.height = `${originRect.height}px`;
+      panel.style.borderRadius = originRadius;
+      panel.style.opacity = '0.25';
+
+      backdrop.style.transition = `opacity ${MORPH_CLOSE_MS - 40}ms ${EXIT_EASING}`;
+      backdrop.style.opacity = '0';
+
+      const timer = window.setTimeout(() => {
+        setRendered(false);
+        setPhase('enter');
+        activeOriginRef.current = null;
+      }, MORPH_CLOSE_MS + 20);
+      return () => window.clearTimeout(timer);
+    }
+
+    panel.style.transition = `transform 220ms ${EXIT_EASING}, opacity 180ms ${EXIT_EASING}`;
+    panel.style.opacity = '0';
+    panel.style.transform = 'translate3d(0, 24px, 0) scale(0.97)';
+    backdrop.style.transition = `opacity 200ms ${EXIT_EASING}`;
+    backdrop.style.opacity = '0';
+
+    const timer = window.setTimeout(() => {
+      setRendered(false);
+      setPhase('enter');
+    }, SHEET_CLOSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, rendered]);
 
   useEffect(() => {
     if (!open) {
       setDragOffsetY(0);
       setKeyboardOffsetPx(0);
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        previousFocusRef.current?.focus?.();
+      }
       return;
     }
+
+    wasOpenRef.current = true;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -77,11 +336,10 @@ export function BottomSheet({ open, title, subtitle, onClose, children }: Bottom
       window.visualViewport?.removeEventListener('resize', handleViewportResize);
       window.visualViewport?.removeEventListener('scroll', handleViewportResize);
     };
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, [open]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (phase !== 'open') return;
     dragStartY.current = event.clientY;
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -98,68 +356,82 @@ export function BottomSheet({ open, title, subtitle, onClose, children }: Bottom
     dragStartY.current = null;
     setDragOffsetY(0);
     if (shouldDismiss) {
-      onClose();
+      onCloseRef.current();
     }
   };
 
+  if (!rendered) return null;
+
   return createPortal(
-    <LazyMotion features={loadDomAnimation} strict>
-      <MotionConfig reducedMotion="user">
-        <m.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-md sm:items-center sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          style={keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : undefined}
-          onClick={onClose}
+    <div
+      ref={backdropRef}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      style={{
+        opacity: 0,
+        willChange: 'opacity',
+        ...(keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : {}),
+      }}
+      onClick={() => onCloseRef.current()}
+    >
+      <div
+        ref={sheetRef}
+        className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
+        style={{
+          willChange: 'transform, opacity, width, height, left, top, border-radius',
+          ...(dragOffsetY > 0
+            ? {
+                transform: `translate3d(0, ${dragOffsetY}px, 0)`,
+                transition: 'none',
+              }
+            : {}),
+        }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div
+          ref={contentRef}
+          className="flex min-h-0 flex-1 flex-col"
+          style={{ willChange: 'transform, opacity' }}
         >
-          <m.div
-            ref={sheetRef}
-            initial={{ y: 64, opacity: 0.9, scale: 0.985 }}
-            animate={{ y: dragOffsetY, opacity: 1, scale: 1 }}
-            transition={dragOffsetY > 0 ? { duration: 0 } : MOTION_SPRINGS.sheet}
-            className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
-            onClick={(event) => event.stopPropagation()}
+          <div
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            className="flex cursor-grab touch-none justify-center pt-3 pb-1 active:cursor-grabbing sm:hidden"
           >
-            <div
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              className="flex cursor-grab touch-none justify-center pt-3 pb-1 active:cursor-grabbing sm:hidden"
-            >
-              <div className="h-1.5 w-11 rounded-full bg-white/20" />
-            </div>
+            <div className="h-1.5 w-11 rounded-full bg-white/20" />
+          </div>
 
-            <div className="flex items-start justify-between gap-3 px-6 pt-3 pb-4 sm:pt-6">
-              <div className="min-w-0">
-                <h2
-                  dir="auto"
-                  className="font-display text-[22px] font-medium leading-tight tracking-[-0.02em] text-ink"
-                >
-                  {title}
-                </h2>
-                {subtitle && <p className="mt-1 text-[13px] leading-snug text-muted">{subtitle}</p>}
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close panel"
-                className="-me-2 inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/[0.08] text-ink-soft transition-[transform,background-color,color] duration-150 hover:bg-white/[0.15] hover:text-ink active:scale-95"
+          <div className="flex items-start justify-between gap-3 px-6 pt-3 pb-4 sm:pt-6">
+            <div className="min-w-0">
+              <h2
+                dir="auto"
+                className="font-display text-[22px] font-medium leading-tight tracking-[-0.02em] text-ink"
               >
-                <X className="h-5 w-5" />
-              </button>
+                {title}
+              </h2>
+              {subtitle && (
+                <p className="mt-1 text-[13px] leading-snug text-muted">{subtitle}</p>
+              )}
             </div>
+            <button
+              type="button"
+              onClick={() => onCloseRef.current()}
+              aria-label="Close panel"
+              className="-me-2 inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/[0.08] text-ink-soft transition-[transform,background-color,color] duration-150 hover:bg-white/[0.15] hover:text-ink active:scale-95"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
 
-            <div className="mx-6 h-px bg-line" />
-            <div className="overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
-          </m.div>
-        </m.div>
-      </MotionConfig>
-    </LazyMotion>,
+          <div className="mx-6 h-px bg-line" />
+          <div className="overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
+        </div>
+      </div>
+    </div>,
     document.body,
   );
 }
