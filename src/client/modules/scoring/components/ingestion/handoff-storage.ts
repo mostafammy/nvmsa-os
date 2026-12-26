@@ -71,6 +71,11 @@ function loadDraft(): StoredIngestionDraft | null {
     }
     return parsed;
   } catch {
+    try {
+      storage.removeItem(DRAFT_KEY);
+    } catch {
+      // Ignore cleanup errors (private mode / blocked storage).
+    }
     return null;
   }
 }

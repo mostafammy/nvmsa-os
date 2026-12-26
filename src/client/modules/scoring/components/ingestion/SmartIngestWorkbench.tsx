@@ -212,6 +212,7 @@ export function SmartIngestWorkbench({
         return next;
       });
       setLastCommitSummary(`${summary} (${res.errors.length} failed — review below)`);
+      setQueueEpoch((prev) => prev + 1);
       pushToast(`${res.errors.length} row(s) failed to commit. Please review.`, 'error');
       onCommitted?.(res);
     },
@@ -242,23 +243,27 @@ export function SmartIngestWorkbench({
     if (!item) return;
 
     setDecisions((prev) => {
-      const current = prev[clientKey];
-      if (!current) return prev;
+      if (!prev[clientKey]) return prev;
       const mergedAliases = mergeSearchAliases(
         match.searchAliases,
-        [...current.searchAliases, ...item.suggestedNewAliases],
+        [...item.proposed.searchAliases, ...item.suggestedNewAliases],
         match.fullName,
       );
+      const proposedOrg = item.proposed.orgUnitId.trim();
       return {
         ...prev,
         [clientKey]: {
-          ...current,
+          clientKey,
           action: 'UPDATE',
           targetMemberId: match.id,
           id: match.id,
-          fullName: current.fullName.trim() || match.fullName,
-          email: current.email.trim() || match.email,
-          orgUnitId: current.orgUnitId.trim() || resolveCanonicalOrgUnitId(match.orgUnitId),
+          fullName: item.proposed.fullName.trim() || match.fullName,
+          email: item.proposed.email.trim() || match.email,
+          orgUnitId: proposedOrg
+            ? resolveCanonicalOrgUnitId(proposedOrg)
+            : resolveCanonicalOrgUnitId(match.orgUnitId),
+          membershipStatus: item.proposed.membershipStatus,
+          scoringEligible: item.proposed.scoringEligible,
           searchAliases: mergedAliases,
         },
       };

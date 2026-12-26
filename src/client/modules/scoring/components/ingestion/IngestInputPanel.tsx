@@ -89,10 +89,12 @@ export function IngestInputPanel({
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
+    if (isAnalyzing) return;
     pickFile(event.dataTransfer.files?.[0]);
   };
 
   const handleZoneKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (isAnalyzing) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       fileInputRef.current?.click();
@@ -235,7 +237,9 @@ export function IngestInputPanel({
             role="button"
             tabIndex={0}
             aria-label="Upload spreadsheet file"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!isAnalyzing) fileInputRef.current?.click();
+            }}
             onKeyDown={handleZoneKeyDown}
             onDragOver={(event) => {
               event.preventDefault();
