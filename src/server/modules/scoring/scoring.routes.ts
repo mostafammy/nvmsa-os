@@ -98,10 +98,22 @@ function hasAllowedIngestExtension(filename: string): boolean {
   return ALLOWED_INGEST_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
+function isUploadedFileLike(
+  entry: unknown,
+): entry is { name: string; size: number; arrayBuffer(): Promise<ArrayBuffer> } {
+  if (!entry || typeof entry !== 'object') return false;
+  const candidate = entry as Record<string, unknown>;
+  return (
+    typeof candidate.name === 'string' &&
+    typeof candidate.size === 'number' &&
+    typeof candidate.arrayBuffer === 'function'
+  );
+}
+
 async function parseMultipartAnalyzeInput(c: Context<AppEnv>): Promise<ExtractionInput> {
   const formData = await c.req.formData();
   const fileEntry = formData.get('file');
-  if (!(fileEntry instanceof File)) {
+  if (!isUploadedFileLike(fileEntry)) {
     throw new ValidationError('Missing file upload in multipart field "file"');
   }
   if (!hasAllowedIngestExtension(fileEntry.name)) {

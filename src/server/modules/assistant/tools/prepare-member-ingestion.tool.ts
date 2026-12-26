@@ -16,14 +16,14 @@ function buildHandoffModelPayload(analysis: IngestAnalyzeResponse) {
     .slice(0, 12)
     .map((item) => ({
       clientKey: item.clientKey,
-      name: item.proposed.fullName || null,
+      name: redactEmails(item.proposed.fullName) || null,
       orgUnitId: item.proposed.orgUnitId || null,
       missingFields: item.missingFields,
       hasEmailSuggestion: item.emailSuggestion !== null,
       reasons: item.reasons.map(redactEmails),
       candidateMatches: item.candidateMatches.slice(0, 5).map((match) => ({
         id: match.id,
-        fullName: match.fullName,
+        fullName: redactEmails(match.fullName),
         orgUnitId: match.orgUnitId,
       })),
     }));

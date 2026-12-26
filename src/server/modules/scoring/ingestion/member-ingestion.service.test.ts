@@ -69,13 +69,13 @@ function makeActor(
     id: `user-${tier}-${seatCode}`,
     email: `${seatCode.toLowerCase()}@nvmsa.org`,
     name: `Actor ${seatCode}`,
-    image: null,
     tier,
     seatCode,
-    seatLabel: seatCode,
+    seatTitle: seatCode,
     allowedOrgUnits: ['SCORA', 'SCOPE'],
+    defaultOrgUnitId: 'SCORA',
     memberId: null,
-    capabilities: getCapabilitiesForTier(tier, seatCode),
+    capabilities: getCapabilitiesForTier(tier),
   };
 }
 
@@ -144,7 +144,17 @@ describe('MemberIngestionService', () => {
     const textInput: ExtractionInput = { kind: 'text', rawText: 'x', mode: 'auto' };
     const commitInput = {
       source: 'csv' as const,
-      decisions: [{ clientKey: 'row-1', action: 'SKIP' as const }],
+      decisions: [
+        {
+          clientKey: 'row-1',
+          action: 'SKIP' as const,
+          email: '',
+          orgUnitId: '',
+          fullName: '',
+          membershipStatus: 'ACTIVE' as const,
+          searchAliases: [],
+        },
+      ],
     };
 
     await expect(service.analyze(textInput, null)).rejects.toThrow(UnauthorizedError);
@@ -314,6 +324,11 @@ describe('MemberIngestionService', () => {
           {
             clientKey: 'row-skip',
             action: 'SKIP',
+            email: '',
+            orgUnitId: '',
+            fullName: '',
+            membershipStatus: 'ACTIVE',
+            searchAliases: [],
           },
           {
             clientKey: 'row-create',
@@ -444,7 +459,7 @@ describe('MemberIngestionService', () => {
           id: 'OLDUNIT',
           code: 'OLDUNIT',
           name: 'Inactive Unit',
-          kind: 'standing_committee',
+          kind: 'COMMITTEE',
           accentToken: 'slate',
           isActive: false,
           createdAt: '2026-01-01T00:00:00.000Z',
@@ -516,6 +531,11 @@ describe('MemberIngestionService', () => {
             {
               clientKey: 'row-skip',
               action: 'SKIP',
+              email: '',
+              orgUnitId: '',
+              fullName: '',
+              membershipStatus: 'ACTIVE',
+              searchAliases: [],
             },
           ],
         },
@@ -710,7 +730,20 @@ describe('MemberIngestionService', () => {
     ).rejects.toThrow('Member directory exceeds ingestion safety cap (500 members)');
     await expect(
       service.commit(
-        { source: 'csv', decisions: [{ clientKey: 'row-1', action: 'SKIP' }] },
+        {
+          source: 'csv',
+          decisions: [
+            {
+              clientKey: 'row-1',
+              action: 'SKIP',
+              email: '',
+              orgUnitId: '',
+              fullName: '',
+              membershipStatus: 'ACTIVE',
+              searchAliases: [],
+            },
+          ],
+        },
         MANAGER_ACTOR,
         { requestId: 'req-cap', routeKey: 'POST /scoring/admin/registry/ingest/commit' },
       ),
