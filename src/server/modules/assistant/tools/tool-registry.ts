@@ -215,13 +215,13 @@ export function createReadToolDefinitions(deps: {
         ).length;
         const needsReviewCount = results.length - matchedCount;
         const seenIds = new Set<string>();
-        const citations: AssistantUiArtifact[] = [];
+        const uiArtifacts: AssistantUiArtifact[] = [];
         for (const r of results) {
           if (r.status === 'matched' && r.rawMatches.length === 1) {
             const m = r.rawMatches[0]!;
-            if (!seenIds.has(m.id) && citations.length < 15) {
+            if (!seenIds.has(m.id) && uiArtifacts.length < 15) {
               seenIds.add(m.id);
-              citations.push({
+              uiArtifacts.push({
                 type: 'citation',
                 citation: {
                   kind: 'member',
@@ -232,6 +232,30 @@ export function createReadToolDefinitions(deps: {
               });
             }
           }
+        }
+
+        const disambiguationGroups = results
+          .filter((r) => r.status === 'ambiguous' && r.rawMatches.length > 0)
+          .slice(0, 12)
+          .map((r) => ({
+            query: r.query,
+            orgUnitHint: r.orgUnitId,
+            candidates: r.rawMatches.slice(0, 6).map((m) => ({
+              memberId: m.id,
+              fullName: m.fullName,
+              orgUnitId: m.orgUnitId,
+              membershipStatus: m.membershipStatus,
+            })),
+          }));
+
+        if (disambiguationGroups.length > 0) {
+          uiArtifacts.push({
+            type: 'disambiguation',
+            disambiguation: {
+              id: crypto.randomUUID(),
+              groups: disambiguationGroups,
+            },
+          });
         }
 
         return {
@@ -252,7 +276,7 @@ export function createReadToolDefinitions(deps: {
               })),
             ),
           },
-          uiArtifacts: citations,
+          uiArtifacts,
         };
       }
 
@@ -289,6 +313,38 @@ export function createReadToolDefinitions(deps: {
         matchSource = resolved.matchSource;
       }
 
+      const singleArtifacts: AssistantUiArtifact[] = [];
+      if (matchStatus === 'matched' && members.length === 1) {
+        singleArtifacts.push({
+          type: 'citation',
+          citation: {
+            kind: 'member',
+            id: members[0]!.id,
+            label: `${members[0]!.fullName} (${members[0]!.orgUnitId})`,
+            href: `/scoring?memberId=${encodeURIComponent(members[0]!.id)}`,
+          },
+        });
+      } else if (matchStatus === 'ambiguous' && members.length > 0) {
+        singleArtifacts.push({
+          type: 'disambiguation',
+          disambiguation: {
+            id: crypto.randomUUID(),
+            groups: [
+              {
+                query: input.query,
+                orgUnitHint: normalizedUnit ?? null,
+                candidates: members.slice(0, 6).map((m) => ({
+                  memberId: m.id,
+                  fullName: m.fullName,
+                  orgUnitId: m.orgUnitId,
+                  membershipStatus: m.membershipStatus,
+                })),
+              },
+            ],
+          },
+        });
+      }
+
       return {
         modelPayload: {
           count: members.length,
@@ -301,20 +357,7 @@ export function createReadToolDefinitions(deps: {
             members.map((m) => redactMemberForModel(m)),
           ),
         },
-        uiArtifacts:
-          matchStatus === 'matched' && members.length === 1
-            ? [
-                {
-                  type: 'citation' as const,
-                  citation: {
-                    kind: 'member' as const,
-                    id: members[0]!.id,
-                    label: `${members[0]!.fullName} (${members[0]!.orgUnitId})`,
-                    href: `/scoring?memberId=${encodeURIComponent(members[0]!.id)}`,
-                  },
-                },
-              ]
-            : [],
+        uiArtifacts: singleArtifacts,
       };
     },
   };
