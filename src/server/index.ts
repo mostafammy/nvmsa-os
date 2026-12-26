@@ -76,6 +76,9 @@ function resolveRedirectPath(pathname: string): string | null {
   if (pathname === '/scoring' || pathname.startsWith('/scoring/')) {
     return `/nvmsaOs${pathname}`;
   }
+  if (pathname === '/leaderboard' || pathname.startsWith('/leaderboard/')) {
+    return `/nvmsaOs${pathname}`;
+  }
   if (pathname === '/app' || pathname.startsWith('/app/')) {
     return `/nvmsaOs${pathname.slice('/app'.length)}`;
   }

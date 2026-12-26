@@ -39,6 +39,9 @@ function landingAndAppRouting(): Plugin {
         if (pathname === '/admin' || pathname.startsWith('/admin/')) {
           return redirectTo(`/nvmsaOs${pathname}`);
         }
+        if (pathname === '/leaderboard' || pathname.startsWith('/leaderboard/')) {
+          return redirectTo(`/nvmsaOs${pathname}`);
+        }
         if (pathname === '/app' || pathname.startsWith('/app/')) {
           return redirectTo(`/nvmsaOs${pathname.slice('/app'.length)}`);
         }

@@ -27,6 +27,8 @@
       "/admin/*",
       "/scoring",
       "/scoring/*",
+      "/leaderboard",
+      "/leaderboard/*",
       "/app",
       "/app/*",
       "/ar",

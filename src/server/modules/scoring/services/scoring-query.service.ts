@@ -148,9 +148,8 @@ export class ScoringQueryService {
 
   async getLeaderboard(
     query: LeaderboardQuery,
-    actor: SeatSessionUser | null,
+    _actor: SeatSessionUser | null,
   ): Promise<LeaderboardResponse> {
-    if (!actor) throw new UnauthorizedError('Sign in to view the leaderboard');
     const lcPolicy = await this.readRepo.getLcPolicy();
     const activePeriod = query.period ?? lcPolicy.activeScoringPeriod;
     const offset = query.offset ?? 0;
@@ -177,9 +176,8 @@ export class ScoringQueryService {
   async getPublicMemberProfile(
     memberId: string,
     period: string | undefined,
-    actor: SeatSessionUser | null,
+    _actor: SeatSessionUser | null,
   ): Promise<PublicMemberProfileResponse> {
-    if (!actor) throw new UnauthorizedError('Sign in to view member profiles');
     const member = await this.registryRepo.findMemberById(memberId);
     if (!member || !member.isActive || !member.scoringEligible) {
       throw new NotFoundError('Eligible member profile not found');
