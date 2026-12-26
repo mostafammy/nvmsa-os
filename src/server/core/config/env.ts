@@ -12,6 +12,13 @@ export interface Env {
   APP_ENV?: 'development' | 'staging' | 'production';
   APP_TIMEZONE?: string;
   TEST_AUTH_SECRET?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL_ID?: string;
+  GEMINI_FAST_MODEL_ID?: string;
+  AI_GATEWAY_BASE_URL?: string;
+  MEMBER_RESOLVER_PROVIDER?: 'auto' | 'gemini' | 'groq' | 'off';
+  GROQ_API_KEY?: string;
+  GROQ_MODEL_ID?: string;
 }
 
 export interface AppVariables {

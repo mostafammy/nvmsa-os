@@ -14,12 +14,20 @@ import type { AppDatabase } from '../db/client';
 import {
   lcConfig,
   officeSeats,
+  scoringMembers,
   seatAllowedUnits,
   seatCapabilityOverrides,
   tierCapabilities,
 } from '../db/schema';
 
 export type OfficeSeatRecord = typeof officeSeats.$inferSelect;
+export type RegistryMemberSnapshot = {
+  id: string;
+  fullName: string;
+  email: string;
+  orgUnitId: string;
+  isActive: boolean;
+};
 
 export interface SeatIdentity {
   id: string;
@@ -30,6 +38,7 @@ export interface SeatIdentity {
 export interface SeatPolicySnapshot {
   superAdminEmail: string | null;
   seat: OfficeSeatRecord | null;
+  registryMember?: RegistryMemberSnapshot | null;
   allowedOrgUnits?: string[];
   tierPolicy?: Partial<ConfigurableCapabilities> | null;
   seatOverride?: NullableConfigurableCapabilities | null;
@@ -81,34 +90,52 @@ export function resolveSeatUserFromSnapshot(
       tier: 'super_admin',
       allowedOrgUnits: [],
       defaultOrgUnitId: 'EB',
+      memberId: snapshot.registryMember?.id ?? null,
       capabilities: getCapabilitiesForTier('super_admin'),
     };
   }
 
   const { seat } = snapshot;
-  if (!seat || !seat.isActive) {
-    return null;
+  if (seat && seat.isActive) {
+    const allowedOrgUnits = snapshot.allowedOrgUnits ?? [];
+    const defaultOrgUnitId = allowedOrgUnits[0] ?? 'EB';
+
+    return {
+      id: identity.id,
+      name: identity.name,
+      email,
+      seatCode: seat.seatCode,
+      seatTitle: seat.title,
+      tier: seat.tier,
+      allowedOrgUnits,
+      defaultOrgUnitId,
+      memberId: snapshot.registryMember?.id ?? null,
+      capabilities: resolveEffectiveCapabilities({
+        tier: seat.tier,
+        tierPolicy: snapshot.tierPolicy,
+        seatOverride: snapshot.seatOverride,
+        lcConfig: snapshot.lcConfig,
+      }),
+    };
   }
 
-  const allowedOrgUnits = snapshot.allowedOrgUnits ?? [];
-  const defaultOrgUnitId = allowedOrgUnits[0] ?? 'EB';
+  const member = snapshot.registryMember;
+  if (member && member.isActive) {
+    return {
+      id: identity.id,
+      name: member.fullName || identity.name,
+      email,
+      seatCode: member.id,
+      seatTitle: 'NVMSA Member',
+      tier: 'member',
+      allowedOrgUnits: [member.orgUnitId],
+      defaultOrgUnitId: member.orgUnitId,
+      memberId: member.id,
+      capabilities: getCapabilitiesForTier('member'),
+    };
+  }
 
-  return {
-    id: identity.id,
-    name: identity.name,
-    email,
-    seatCode: seat.seatCode,
-    seatTitle: seat.title,
-    tier: seat.tier,
-    allowedOrgUnits,
-    defaultOrgUnitId,
-    capabilities: resolveEffectiveCapabilities({
-      tier: seat.tier,
-      tierPolicy: snapshot.tierPolicy,
-      seatOverride: snapshot.seatOverride,
-      lcConfig: snapshot.lcConfig,
-    }),
-  };
+  return null;
 }
 
 export async function isEmailAllowlistedForSeat(
@@ -132,7 +159,23 @@ export async function isEmailAllowlistedForSeat(
     .where(and(sql`lower(${officeSeats.assignedEmail}) = ${email}`, eq(officeSeats.isActive, true)))
     .limit(1);
 
-  return seat !== undefined;
+  if (seat !== undefined) {
+    return true;
+  }
+
+  const member = await queryOptionalPolicy(
+    async () =>
+      (
+        await db
+          .select({ id: scoringMembers.id })
+          .from(scoringMembers)
+          .where(and(sql`lower(${scoringMembers.email}) = ${email}`, eq(scoringMembers.isActive, true)))
+          .limit(1)
+      )[0] ?? null,
+    null,
+  );
+
+  return member !== null;
 }
 
 export async function resolveSeatUser(
@@ -146,8 +189,30 @@ export async function resolveSeatUser(
   }
 
   const superAdminEmail = resolveSuperAdminEmail(env);
+  const registryMember = await queryOptionalPolicy(
+    async () =>
+      (
+        await db
+          .select({
+            id: scoringMembers.id,
+            fullName: scoringMembers.fullName,
+            email: scoringMembers.email,
+            orgUnitId: scoringMembers.orgUnitId,
+            isActive: scoringMembers.isActive,
+          })
+          .from(scoringMembers)
+          .where(and(sql`lower(${scoringMembers.email}) = ${email}`, eq(scoringMembers.isActive, true)))
+          .limit(1)
+      )[0] ?? null,
+    null,
+  );
+
   if (superAdminEmail && email === superAdminEmail) {
-    return resolveSeatUserFromSnapshot(identity, { superAdminEmail, seat: null });
+    return resolveSeatUserFromSnapshot(identity, {
+      superAdminEmail,
+      seat: null,
+      registryMember,
+    });
   }
 
   const [seat] = await db
@@ -157,7 +222,11 @@ export async function resolveSeatUser(
     .limit(1);
 
   if (!seat) {
-    return null;
+    return resolveSeatUserFromSnapshot(identity, {
+      superAdminEmail,
+      seat: null,
+      registryMember,
+    });
   }
 
   const [unitRows, tierPolicyRow, seatOverrideRow, lcConfigRow] = await Promise.all([
@@ -197,6 +266,7 @@ export async function resolveSeatUser(
   return resolveSeatUserFromSnapshot(identity, {
     superAdminEmail,
     seat,
+    registryMember,
     allowedOrgUnits: unitRows.map((row) => row.orgUnitId),
     tierPolicy: tierPolicyRow,
     seatOverride: seatOverrideRow,

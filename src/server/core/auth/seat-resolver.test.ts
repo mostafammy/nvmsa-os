@@ -45,6 +45,9 @@ describe('resolveSeatUserFromSnapshot', () => {
         bookingFreezeNotice: 'EB only during exam period',
         maxAdvanceBookingDays: 30,
         relocationsEnabled: true,
+        scoringAggregationMode: 'RAW_ACCUMULATIVE',
+        activeScoringPeriod: 'TERM-26-27',
+        scoringSubmissionsEnabled: true,
       },
       seatOverride: null,
     };
@@ -86,5 +89,69 @@ describe('resolveSeatUserFromSnapshot', () => {
     );
 
     expect(inactive).toBeNull();
+  });
+
+  it('resolves registry member to tier member with zero seat/admin powers and grants SecGen exclusive scoring override', () => {
+    const member = resolveSeatUserFromSnapshot(
+      { id: 'u-mem', name: 'Omar Member', email: 'omar@nvmsa.org' },
+      {
+        superAdminEmail: null,
+        seat: null,
+        registryMember: {
+          id: 'NVMSA-2627-010',
+          fullName: 'Omar Member',
+          email: 'omar@nvmsa.org',
+          orgUnitId: 'SCOME',
+          isActive: true,
+        },
+      },
+    );
+    expect(member?.tier).toBe('member');
+    expect(member?.memberId).toBe('NVMSA-2627-010');
+    expect(member?.capabilities.canBookSlots).toBe(false);
+    expect(member?.capabilities.canApproveScores).toBe(false);
+
+    const secGen = resolveSeatUserFromSnapshot(
+      { id: 'u-sg', name: 'SecGen', email: 'sec.gen.nvmsa@gmail.com' },
+      {
+        superAdminEmail: null,
+        seat: {
+          seatCode: 'SecGen',
+          branch: 'EXECUTIVE_BOARD',
+          title: 'Secretary General',
+          tier: 'eb',
+          assignedEmail: 'sec.gen.nvmsa@gmail.com',
+          isActive: true,
+          updatedAt: '2026-12-03T00:00:00.000Z',
+        },
+        allowedOrgUnits: ['EB'],
+        seatOverride: {
+          canApproveScores: true,
+          canLogPrivateScores: true,
+          canManageScoringRegistry: true,
+        },
+      },
+    );
+    expect(secGen?.capabilities.canApproveScores).toBe(true);
+    expect(secGen?.capabilities.canLogPrivateScores).toBe(true);
+
+    const vp = resolveSeatUserFromSnapshot(
+      { id: 'u-vp', name: 'VP', email: 'vp.nvmsa@gmail.com' },
+      {
+        superAdminEmail: null,
+        seat: {
+          seatCode: 'VP',
+          branch: 'EXECUTIVE_BOARD',
+          title: 'Vice President',
+          tier: 'eb',
+          assignedEmail: 'vp.nvmsa@gmail.com',
+          isActive: true,
+          updatedAt: '2026-12-03T00:00:00.000Z',
+        },
+        allowedOrgUnits: ['EB'],
+      },
+    );
+    expect(vp?.capabilities.canApproveScores).toBe(false);
+    expect(vp?.capabilities.canLogPrivateScores).toBe(false);
   });
 });
