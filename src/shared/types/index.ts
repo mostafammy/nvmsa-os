@@ -17,7 +17,25 @@ import type {
   GetPendingQueueToolInputSchema,
   GetScorecardToolInputSchema,
   GetScoreEntryToolInputSchema,
+  IngestAnalyzeJsonInputSchema,
+  IngestAnalyzeResponseSchema,
+  IngestAnalyzeSummarySchema,
+  IngestActionSchema,
+  IngestCandidateItemSchema,
+  IngestCommitDecisionSchema,
+  IngestCommitErrorSchema,
+  IngestCommitInputSchema,
+  IngestCommitResultSchema,
+  IngestFieldDiffSchema,
+  IngestionProposalPreviewItemSchema,
+  IngestionProposalPreviewSchema,
+  IngestMemberSnapshotSchema,
+  IngestMissingFieldSchema,
+  IngestProposedMemberSchema,
+  IngestSourceTypeSchema,
+  IngestTriageBucketSchema,
   ListScoringRulesToolInputSchema,
+  PrepareMemberIngestionToolInputSchema,
   PrepareScoreChangeToolInputSchema,
   ProposalMemberItemSchema,
   ProposalPreviewSchema,
@@ -200,6 +218,24 @@ export type SearchScoreAuditToolInput = z.infer<typeof SearchScoreAuditToolInput
 export type VerifyMemberIntegrityToolInput = z.infer<typeof VerifyMemberIntegrityToolInputSchema>;
 export type GetScoreEntryToolInput = z.infer<typeof GetScoreEntryToolInputSchema>;
 export type PrepareScoreChangeToolInput = z.infer<typeof PrepareScoreChangeToolInputSchema>;
+export type PrepareMemberIngestionToolInput = z.infer<typeof PrepareMemberIngestionToolInputSchema>;
+export type IngestSourceType = z.infer<typeof IngestSourceTypeSchema>;
+export type IngestTriageBucket = z.infer<typeof IngestTriageBucketSchema>;
+export type IngestAction = z.infer<typeof IngestActionSchema>;
+export type IngestMissingField = z.infer<typeof IngestMissingFieldSchema>;
+export type IngestFieldDiff = z.infer<typeof IngestFieldDiffSchema>;
+export type IngestMemberSnapshot = z.infer<typeof IngestMemberSnapshotSchema>;
+export type IngestProposedMember = z.infer<typeof IngestProposedMemberSchema>;
+export type IngestCandidateItem = z.infer<typeof IngestCandidateItemSchema>;
+export type IngestAnalyzeSummary = z.infer<typeof IngestAnalyzeSummarySchema>;
+export type IngestAnalyzeResponse = z.infer<typeof IngestAnalyzeResponseSchema>;
+export type IngestAnalyzeJsonInput = z.infer<typeof IngestAnalyzeJsonInputSchema>;
+export type IngestCommitDecision = z.infer<typeof IngestCommitDecisionSchema>;
+export type IngestCommitInput = z.infer<typeof IngestCommitInputSchema>;
+export type IngestCommitError = z.infer<typeof IngestCommitErrorSchema>;
+export type IngestCommitResult = z.infer<typeof IngestCommitResultSchema>;
+export type IngestionProposalPreviewItem = z.infer<typeof IngestionProposalPreviewItemSchema>;
+export type IngestionProposalPreview = z.infer<typeof IngestionProposalPreviewSchema>;
 export type AssistantCitation = z.infer<typeof AssistantCitationSchema>;
 export type ProposalMemberItem = z.infer<typeof ProposalMemberItemSchema>;
 export type ProposalPreview = z.infer<typeof ProposalPreviewSchema>;

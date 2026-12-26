@@ -9,6 +9,8 @@ import {
   DirectLedgerEntryInputSchema,
   ExportCsvQuerySchema,
   ImportMembersInputSchema,
+  IngestAnalyzeJsonInputSchema,
+  IngestCommitInputSchema,
   LeaderboardQuerySchema,
   MemberSearchQuerySchema,
   RejectEventBatchInputSchema,
@@ -21,10 +23,22 @@ import {
   SubmitEventBatchInputSchema,
   UpdateScoringMemberInputSchema,
 } from '@shared/schemas';
-import type { AppEnv } from '../../core/config/env';
+import type { AppEnv, Env } from '../../core/config/env';
 import { createDb } from '../../core/db/client';
+import { ValidationError } from '../../core/errors/domain-errors';
 import type { MutationContext } from '../../core/idempotency/idempotency.service';
 import { requireAuthenticated, requireCapability } from '../../core/middleware/require-role';
+import { createAiMemberResolverFromEnv } from '../assistant/tools/member-resolution/ai-resolvers/composite-resolver.factory';
+import { defaultDeterministicMatcher } from '../assistant/tools/member-resolution/deterministic-matcher';
+import { MemberResolutionPipeline } from '../assistant/tools/member-resolution/member-resolution.pipeline';
+import {
+  HybridAiMemberAliasGenerator,
+  InputExtractorDispatcher,
+  MAX_XLSX_UPLOAD_BYTES,
+  MemberIngestionService,
+  ReconciliationChain,
+  type ExtractionInput,
+} from './ingestion';
 import { defaultScoringPolicy } from './scoring.policy';
 import { D1ScoringRepository } from './repositories/d1-scoring.repository';
 import { ScoringApprovalService } from './services/scoring-approval.service';
@@ -45,6 +59,125 @@ function createScoringServices(d1: D1Database) {
     query: new ScoringQueryService(repo, repo, repo, repo, defaultScoringPolicy),
     registry: new ScoringRegistryService(repo, repo, defaultScoringPolicy),
   };
+}
+
+const ALLOWED_INGEST_EXTENSIONS = ['.xlsx', '.csv', '.tsv'] as const;
+const MAX_INGEST_JSON_BYTES = 250_000;
+
+function createMemberIngestionService(env: Env): MemberIngestionService {
+  const repo = new D1ScoringRepository(createDb(env.DB), env.DB);
+  const extractor = new InputExtractorDispatcher({
+    aiConfig: {
+      apiKey: env.GEMINI_API_KEY,
+      modelId: env.GEMINI_FAST_MODEL_ID,
+      aiGatewayBaseUrl: env.AI_GATEWAY_BASE_URL,
+    },
+  });
+  const aiResolver = createAiMemberResolverFromEnv(env);
+  const pipeline = new MemberResolutionPipeline(defaultDeterministicMatcher, aiResolver);
+  const reconciler = new ReconciliationChain({ resolutionPipeline: pipeline });
+  const aliasGenerator = new HybridAiMemberAliasGenerator({
+    apiKey: env.GEMINI_API_KEY,
+    modelId: env.GEMINI_FAST_MODEL_ID,
+    aiGatewayBaseUrl: env.AI_GATEWAY_BASE_URL,
+  });
+
+  return new MemberIngestionService(
+    repo,
+    repo,
+    repo,
+    extractor,
+    reconciler,
+    aliasGenerator,
+    defaultScoringPolicy,
+  );
+}
+
+function hasAllowedIngestExtension(filename: string): boolean {
+  const lower = filename.trim().toLowerCase();
+  return ALLOWED_INGEST_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+function isUploadedFileLike(
+  entry: unknown,
+): entry is { name: string; size: number; arrayBuffer(): Promise<ArrayBuffer> } {
+  if (!entry || typeof entry !== 'object') return false;
+  const candidate = entry as Record<string, unknown>;
+  return (
+    typeof candidate.name === 'string' &&
+    typeof candidate.size === 'number' &&
+    typeof candidate.arrayBuffer === 'function'
+  );
+}
+
+async function parseMultipartAnalyzeInput(c: Context<AppEnv>): Promise<ExtractionInput> {
+  const formData = await c.req.formData();
+  const fileEntry = formData.get('file');
+  if (!isUploadedFileLike(fileEntry)) {
+    throw new ValidationError('Missing file upload in multipart field "file"');
+  }
+  if (!hasAllowedIngestExtension(fileEntry.name)) {
+    throw new ValidationError('Unsupported file type. Upload a .xlsx, .csv, or .tsv file.');
+  }
+  if (fileEntry.size === 0) {
+    throw new ValidationError('Uploaded file is empty');
+  }
+  if (fileEntry.size > MAX_XLSX_UPLOAD_BYTES) {
+    throw new ValidationError('Uploaded file exceeds maximum allowed size of 2 MB');
+  }
+  const rawDefaultOrg = formData.get('defaultOrgUnitId');
+  const defaultOrgUnitId =
+    typeof rawDefaultOrg === 'string' && rawDefaultOrg.trim().length > 0
+      ? rawDefaultOrg.trim().toUpperCase()
+      : undefined;
+  const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+  return {
+    kind: 'file',
+    filename: fileEntry.name,
+    bytes,
+    defaultOrgUnitId,
+  };
+}
+
+async function parseJsonAnalyzeInput(c: Context<AppEnv>): Promise<ExtractionInput> {
+  const contentLength = Number.parseInt(c.req.header('content-length') ?? '', 10);
+  if (Number.isFinite(contentLength) && contentLength > MAX_INGEST_JSON_BYTES) {
+    throw new ValidationError('JSON payload exceeds maximum allowed size of 250 KB');
+  }
+
+  const rawBody = await c.req.text();
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_INGEST_JSON_BYTES) {
+    throw new ValidationError('JSON payload exceeds maximum allowed size of 250 KB');
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawBody);
+  } catch {
+    throw new ValidationError('Request body must be valid JSON or multipart/form-data');
+  }
+
+  const validated = IngestAnalyzeJsonInputSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new ValidationError('Invalid member ingestion analyze request', {
+      issues: validated.error.issues,
+    });
+  }
+
+  return {
+    kind: 'text',
+    rawText: validated.data.rawText,
+    mode: validated.data.mode,
+    defaultOrgUnitId: validated.data.defaultOrgUnitId,
+  };
+}
+
+async function parseAnalyzeRequestInput(c: Context<AppEnv>): Promise<ExtractionInput> {
+  const contentType = c.req.header('content-type')?.toLowerCase() ?? '';
+  if (contentType.includes('multipart/form-data')) {
+    return parseMultipartAnalyzeInput(c);
+  }
+  return parseJsonAnalyzeInput(c);
 }
 
 function scheduleBackground(c: Context<AppEnv>, work: Promise<unknown>): void {
@@ -315,6 +448,42 @@ export const scoringRoutes = new Hono<AppEnv>()
         c.get('requestId'),
       );
       c.set('telemetryOutcome', 'committed');
+      return c.json(result);
+    },
+  )
+  .post(
+    '/admin/registry/ingest/analyze',
+    requireCapability('canManageScoringRegistry'),
+    async (c) => {
+      const input = await parseAnalyzeRequestInput(c);
+      const service = createMemberIngestionService(c.env);
+      const result = await service.analyze(input, c.get('user'), c.req.raw.signal);
+      c.header('Cache-Control', 'private, no-store');
+      return c.json(result);
+    },
+  )
+  .post(
+    '/admin/registry/ingest/commit',
+    requireCapability('canManageScoringRegistry'),
+    zValidator('json', IngestCommitInputSchema),
+    async (c) => {
+      const service = createMemberIngestionService(c.env);
+      const result = await service.commit(
+        c.req.valid('json'),
+        c.get('user'),
+        buildMutationContext(c, 'POST /scoring/admin/registry/ingest/commit'),
+      );
+      c.set('telemetryOutcome', result.replayed ? 'idempotency_replay' : 'committed');
+      return c.json(result);
+    },
+  )
+  .post(
+    '/admin/registry/ingest/audit-aliases',
+    requireCapability('canManageScoringRegistry'),
+    async (c) => {
+      const service = createMemberIngestionService(c.env);
+      const result = await service.auditMissingAliases(c.get('user'), c.req.raw.signal);
+      c.header('Cache-Control', 'private, no-store');
       return c.json(result);
     },
   )

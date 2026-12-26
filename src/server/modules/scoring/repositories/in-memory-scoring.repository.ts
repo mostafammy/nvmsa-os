@@ -232,6 +232,7 @@ export class InMemoryScoringRepository implements IScoringRepository {
   async upsertMembersAtomic(
     rows: readonly UpsertMemberRecord[],
     audit: ScoringAuditLogRow,
+    idempotency?: IdempotencyRecordInput,
   ): Promise<{ created: number; updated: number }> {
     const projectedEmails = new Map<string, string>();
     for (const existing of this.membersMap.values()) {
@@ -266,6 +267,12 @@ export class InMemoryScoringRepository implements IScoringRepository {
       });
     }
     this.auditLogs.push({ ...audit });
+    if (idempotency) {
+      this.idempotencyMap.set(
+        this.idempKey(idempotency.key, idempotency.userId, idempotency.route),
+        idempotency,
+      );
+    }
     return { created, updated };
   }
 

@@ -13,7 +13,11 @@ export const READ_TOOLS = [
   'verify_member_score_integrity',
 ] as const;
 
-export const ALL_ASSISTANT_TOOLS = [...READ_TOOLS, 'prepare_score_change'] as const;
+export const ALL_ASSISTANT_TOOLS = [
+  ...READ_TOOLS,
+  'prepare_score_change',
+  'prepare_member_ingestion',
+] as const;
 export type AssistantToolName = (typeof ALL_ASSISTANT_TOOLS)[number];
 
 export function canUseAssistant(user: SeatSessionUser | null): boolean {
@@ -26,6 +30,10 @@ export function canPrepareScoreChange(user: SeatSessionUser | null): boolean {
     isScoreAuthoritySeat(user) &&
     Boolean(user.capabilities.canApproveScores || user.capabilities.canLogPrivateScores)
   );
+}
+
+export function canPrepareMemberIngestion(user: SeatSessionUser | null): boolean {
+  return Boolean(user?.capabilities.canManageScoringRegistry);
 }
 
 export function canVerifyScoreIntegrity(user: SeatSessionUser | null): boolean {
@@ -52,6 +60,8 @@ export function canUseTool(user: SeatSessionUser | null, toolName: AssistantTool
       return canSearchMembersTool(user);
     case 'prepare_score_change':
       return canPrepareScoreChange(user);
+    case 'prepare_member_ingestion':
+      return canPrepareMemberIngestion(user);
     case 'verify_member_score_integrity':
     case 'get_pending_queue':
       return canVerifyScoreIntegrity(user);
@@ -68,7 +78,11 @@ export function canConfirmProposal(
   user: SeatSessionUser | null,
   proposal: Pick<AssistantProposalRow, 'actorId' | 'operation'>,
 ): boolean {
-  if (!user || proposal.actorId !== user.id || !isScoreAuthoritySeat(user)) return false;
+  if (!user || proposal.actorId !== user.id) return false;
+  if (proposal.operation === 'INGEST_MEMBERS') {
+    return canPrepareMemberIngestion(user);
+  }
+  if (!isScoreAuthoritySeat(user)) return false;
   if (proposal.operation === 'DIRECT_ENTRY') {
     return user.capabilities.canLogPrivateScores;
   }

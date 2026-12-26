@@ -27,6 +27,8 @@ import {
 import { isScoreAuthoritySeat } from '@shared/constants';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
+import { Button } from '../../../ui/Button';
+import { ingestionDraftStorage } from '../../scoring/components/ingestion/handoff-storage';
 import {
   deleteAssistantThread,
   fetchAssistantThreads,
@@ -985,6 +987,9 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                             const proposalArtifacts = otherArtifacts.filter(
                               (a) => a.type === 'proposal',
                             );
+                            const handoffArtifacts = otherArtifacts.filter(
+                              (a) => a.type === 'ingestion_handoff',
+                            );
                             const proposalMemberIds = new Set<string>();
                             for (const pa of proposalArtifacts) {
                               if (pa.proposal.preview.memberId) {
@@ -1023,6 +1028,83 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                                     onInspectMember={(memberId) => setInspectMemberId(memberId)}
                                   />
                                 ))}
+
+                                {handoffArtifacts.map((artifact, handoffIdx) => {
+                                  const { summary, source } = artifact.handoff;
+                                  return (
+                                    <div
+                                      key={`handoff-${msg.id}-${handoffIdx}`}
+                                      className="panel-glow space-y-3 p-3.5 text-[13px]"
+                                      dir="auto"
+                                    >
+                                      <div className="flex flex-wrap items-start justify-between gap-2">
+                                        <div className="min-w-0 space-y-1">
+                                          <span
+                                            className="font-display font-medium text-ink"
+                                            style={{ display: 'block' }}
+                                          >
+                                            Smart Ingest Review
+                                          </span>
+                                          <span
+                                            className="text-[12px] text-muted"
+                                            style={{ display: 'block' }}
+                                          >
+                                            Source: {source}
+                                          </span>
+                                        </div>
+                                        <span className="inline-flex items-center rounded-full border border-brand-glow/30 bg-brand-soft px-2 py-0.5 font-mono text-[12px] leading-none text-brand-text">
+                                          {summary.total} row{summary.total === 1 ? '' : 's'}
+                                        </span>
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] tabular-nums">
+                                        {summary.needsDecision > 0 && (
+                                          <span className="font-semibold text-red-300">
+                                            {summary.needsDecision} Needs Decision
+                                          </span>
+                                        )}
+                                        {summary.createNew > 0 && (
+                                          <span className="font-semibold text-brand-text">
+                                            {summary.createNew} New
+                                          </span>
+                                        )}
+                                        {summary.enrichExisting > 0 && (
+                                          <span className="font-semibold text-ink">
+                                            {summary.enrichExisting} Enrich
+                                          </span>
+                                        )}
+                                        {summary.noChange > 0 && (
+                                          <span className="text-muted">
+                                            {summary.noChange} Unchanged
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <Button
+                                          size="sm"
+                                          onClick={() => {
+                                            const saved = ingestionDraftStorage.saveHandoff(
+                                              artifact.handoff,
+                                            );
+                                            if (!saved) {
+                                              pushToast(
+                                                'Could not save handoff draft in session storage',
+                                                'error',
+                                              );
+                                              return;
+                                            }
+                                            onClose('default');
+                                            navigate('/scoring?tab=registry');
+                                          }}
+                                        >
+                                          <span>Review &amp; Resolve in Smart Ingest</span>
+                                          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
 
                                 {visibleCitations.length > 0 && (
                                   <div className="space-y-1.5 pt-1">

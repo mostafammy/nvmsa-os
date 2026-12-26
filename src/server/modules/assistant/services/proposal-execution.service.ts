@@ -12,11 +12,13 @@ import {
   ForbiddenError,
   NotFoundError,
   UnauthorizedError,
+  ValidationError,
 } from '../../../core/errors/domain-errors';
 import type { MutationContext } from '../../../core/idempotency/idempotency.service';
 import type {
   IScoringReadRepository,
   IScoringRuleRepository,
+  MemberIngestionService,
   ScoreCommitOptions,
   ScoringApprovalService,
   ScoringDisciplineService,
@@ -24,7 +26,11 @@ import type {
 import { canConfirmProposal } from '../assistant.policy';
 import type { AssistantProposalRow } from '../assistant.table';
 import type { IAssistantProposalRepository } from '../repositories/assistant-proposal.repository';
-import { projectProposalView } from './proposal-preparation.service';
+import {
+  buildIngestionFingerprint,
+  type NormalizedIngestionProposalInput,
+  projectProposalView,
+} from './proposal-preparation.service';
 
 interface NormalizedProposalInput extends PrepareScoreChangeToolInput {
   resolvedRuleId: string | null;
@@ -39,9 +45,108 @@ export class ProposalExecutionService {
     private readonly disciplineService: ScoringDisciplineService,
     private readonly clock: () => Date = () => new Date(),
     private readonly supportsAtomicProposalClaim = false,
+    private readonly ingestionService?: MemberIngestionService,
   ) {}
 
+  private async verifyIngestionFingerprint(proposal: AssistantProposalRow): Promise<void> {
+    const input = JSON.parse(proposal.normalizedInputJson) as NormalizedIngestionProposalInput;
+    const updateTargetIds = [
+      ...new Set(
+        input.decisions
+          .filter((d) => d.action === 'UPDATE' && d.targetMemberId)
+          .map((d) => d.targetMemberId!),
+      ),
+    ];
+    const fetched = await Promise.all(
+      updateTargetIds.map((id) => this.readRepo.findMemberById(id)),
+    );
+    const matchedUpdatedAts = new Map<string, string>();
+    for (const member of fetched) {
+      if (member) {
+        matchedUpdatedAts.set(member.id, member.updatedAt);
+      }
+    }
+
+    const currentFingerprint = await buildIngestionFingerprint(
+      input.source,
+      input.decisions,
+      matchedUpdatedAts,
+    );
+    if (currentFingerprint !== proposal.stateFingerprint) {
+      await this.proposalRepo.updateProposalStatus(proposal.id, 'PENDING', {
+        status: 'SUPERSEDED',
+        nextMutationId: crypto.randomUUID(),
+        updatedAt: this.clock().toISOString(),
+      });
+      throw new ConflictError(
+        'STALE_PROPOSAL: One or more matched members changed since preview. Ask Nour to prepare a fresh proposal.',
+      );
+    }
+  }
+
+  private async executeMemberIngestionProposal(
+    proposal: AssistantProposalRow,
+    actor: SeatSessionUser,
+    ctx: MutationContext | undefined,
+    reasonOverride: string | undefined,
+    nowIso: string,
+  ): Promise<AssistantProposalView> {
+    if (!this.ingestionService) {
+      throw new ConflictError('Member ingestion service is not configured');
+    }
+
+    const claimed = await this.proposalRepo.updateProposalStatus(proposal.id, 'PENDING', {
+      status: 'CONFIRMED',
+      nextMutationId: crypto.randomUUID(),
+      updatedAt: nowIso,
+    });
+    if (!claimed) {
+      throw new ConflictError('Proposal was already claimed or modified concurrently');
+    }
+
+    const input = JSON.parse(proposal.normalizedInputJson) as NormalizedIngestionProposalInput;
+    const mutationCtx: MutationContext = ctx ?? {
+      requestId: crypto.randomUUID(),
+      routeKey: `POST /assistant/proposals/${proposal.id}/confirm`,
+    };
+
+    try {
+      const result = await this.ingestionService.commit(
+        {
+          source: input.source,
+          decisions: [...input.decisions],
+          reason: reasonOverride ?? proposal.reason,
+        },
+        actor,
+        mutationCtx,
+      );
+      if (result.errors.length > 0) {
+        throw new ValidationError('Member ingestion commit failed', { errors: result.errors });
+      }
+
+      const finalized = await this.proposalRepo.updateProposalStatus(proposal.id, 'CONFIRMED', {
+        status: 'CONFIRMED',
+        committedAuditId: null,
+        committedLedgerIds: JSON.stringify([...result.createdIds, ...result.updatedIds]),
+        nextMutationId: crypto.randomUUID(),
+        updatedAt: this.clock().toISOString(),
+      });
+      return projectProposalView(finalized ?? claimed);
+    } catch (error) {
+      await this.proposalRepo.updateProposalStatus(proposal.id, 'CONFIRMED', {
+        status: 'PENDING',
+        nextMutationId: crypto.randomUUID(),
+        updatedAt: this.clock().toISOString(),
+      });
+      throw error;
+    }
+  }
+
   private async verifyFreshFingerprint(proposal: AssistantProposalRow): Promise<void> {
+    if (proposal.operation === 'INGEST_MEMBERS') {
+      await this.verifyIngestionFingerprint(proposal);
+      return;
+    }
     const input = JSON.parse(proposal.normalizedInputJson) as NormalizedProposalInput;
     const rule = input.resolvedRuleId ? await this.ruleRepo.findRuleById(input.resolvedRuleId) : null;
 
@@ -196,6 +301,16 @@ export class ProposalExecutionService {
     }
 
     await this.verifyFreshFingerprint(proposal);
+
+    if (proposal.operation === 'INGEST_MEMBERS') {
+      return this.executeMemberIngestionProposal(
+        proposal,
+        actor,
+        ctx,
+        superAdminReason,
+        nowIso,
+      );
+    }
 
     const input = JSON.parse(proposal.normalizedInputJson) as NormalizedProposalInput;
     const preview = JSON.parse(proposal.previewJson) as ProposalPreview;

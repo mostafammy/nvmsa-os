@@ -554,6 +554,7 @@ export class D1ScoringRepository implements IScoringRepository {
   async upsertMembersAtomic(
     rows: readonly UpsertMemberRecord[],
     audit: ScoringAuditLogRow,
+    idempotency?: IdempotencyRecordInput,
   ): Promise<{ created: number; updated: number }> {
     const existingIds = new Set<string>();
     const existingRows = await this.findMembersByIds(rows.map((r) => r.id));
@@ -592,6 +593,7 @@ export class D1ScoringRepository implements IScoringRepository {
         ),
     );
     statements.push(this.buildAuditStmt(audit));
+    if (idempotency) statements.push(this.buildIdempotencyStmt(idempotency));
 
     try {
       await this.d1.batch(statements);
