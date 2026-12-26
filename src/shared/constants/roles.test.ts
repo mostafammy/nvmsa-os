@@ -7,7 +7,7 @@ import {
 } from './roles';
 
 describe('Capability Registry & Policy Resolution', () => {
-  it('exposes explicit canBookSlots and canManageConfig defaults and 7 configurable capability descriptors', () => {
+  it('exposes explicit booking, governance, and scoring capability descriptors', () => {
     expect(CONFIGURABLE_CAPABILITIES.map((c) => c.key)).toEqual([
       'canBookSlots',
       'canBookAnyUnit',
@@ -16,14 +16,34 @@ describe('Capability Registry & Policy Resolution', () => {
       'canManageSeats',
       'canManageOrgUnits',
       'canManageConfig',
+      'canSubmitScoringBatch',
+      'canApproveScores',
+      'canLogPrivateScores',
+      'canManageScoringRegistry',
     ]);
 
     expect(getCapabilitiesForTier('officer_sc').canBookSlots).toBe(true);
     expect(getCapabilitiesForTier('officer_sc').canManageConfig).toBe(false);
     expect(getCapabilitiesForTier('eb').canBookSlots).toBe(true);
     expect(getCapabilitiesForTier('eb').canManageConfig).toBe(false);
+    expect(getCapabilitiesForTier('eb').canApproveScores).toBe(false);
+    expect(getCapabilitiesForTier('eb').canLogPrivateScores).toBe(false);
     expect(getCapabilitiesForTier('eb_president').canManageConfig).toBe(true);
+    expect(getCapabilitiesForTier('eb_president').canApproveScores).toBe(false);
     expect(getCapabilitiesForTier('super_admin').canManageConfig).toBe(true);
+    expect(getCapabilitiesForTier('super_admin').canApproveScores).toBe(true);
+    expect(getCapabilitiesForTier('member').canBookSlots).toBe(false);
+    expect(getCapabilitiesForTier('member').canSubmitScoringBatch).toBe(false);
+  });
+
+  it('never escalates member tier capabilities even with DB overrides', () => {
+    const resolved = resolveEffectiveCapabilities({
+      tier: 'member',
+      tierPolicy: { canApproveScores: true, canBookSlots: true },
+      seatOverride: { canApproveScores: true, canLogPrivateScores: true },
+      lcConfig: DEFAULT_LC_CONFIG,
+    });
+    expect(resolved).toEqual(getCapabilitiesForTier('member'));
   });
 
   it('freezes officer_sc and officer_sd booking when officerBookingEnabled is false, while leaving EB and PNSDD enabled by default', () => {

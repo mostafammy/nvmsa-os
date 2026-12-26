@@ -1,3 +1,8 @@
+import {
+  DEFAULT_SCORING_PERIOD,
+  type ScoringAggregationMode,
+} from './scoring';
+
 export const SEAT_TIERS = [
   'super_admin',
   'eb_president',
@@ -5,6 +10,7 @@ export const SEAT_TIERS = [
   'officer_sd_ops',
   'officer_sc',
   'officer_sd',
+  'member',
 ] as const;
 
 export type SeatTier = (typeof SEAT_TIERS)[number];
@@ -35,6 +41,10 @@ export interface SeatCapabilities {
   canManageSeats: boolean;
   canManageOrgUnits: boolean;
   canManageConfig: boolean;
+  canSubmitScoringBatch: boolean;
+  canApproveScores: boolean;
+  canLogPrivateScores: boolean;
+  canManageScoringRegistry: boolean;
   canSeeSuperAdmin: boolean;
 }
 
@@ -48,7 +58,7 @@ export interface CapabilityDescriptor {
   key: ConfigurableCapabilityKey;
   label: string;
   description: string;
-  category: 'Calendar' | 'Governance';
+  category: 'Calendar' | 'Governance' | 'Scoring';
 }
 
 export const CONFIGURABLE_CAPABILITIES: readonly CapabilityDescriptor[] = [
@@ -94,6 +104,30 @@ export const CONFIGURABLE_CAPABILITIES: readonly CapabilityDescriptor[] = [
     description: 'Control LC booking freezes, role permissions, and governance audit logs.',
     category: 'Governance',
   },
+  {
+    key: 'canSubmitScoringBatch',
+    label: 'Submit Scoring Events',
+    description: 'Submit batch event attendance lists for the Scoring Engine.',
+    category: 'Scoring',
+  },
+  {
+    key: 'canApproveScores',
+    label: 'Approve Scores',
+    description: 'Approve, reject, reverse ledger entries, and award streak milestones (SecGen).',
+    category: 'Scoring',
+  },
+  {
+    key: 'canLogPrivateScores',
+    label: 'Log Private Pillars',
+    description: 'Log and view private Pillar 4 (Discipline) and Pillar 5 (Behaviors) entries.',
+    category: 'Scoring',
+  },
+  {
+    key: 'canManageScoringRegistry',
+    label: 'Manage Score Registry',
+    description: 'Import 26–27 members, toggle scoring eligibility, and export LGA CSVs.',
+    category: 'Scoring',
+  },
 ] as const;
 
 export const PRESIDENT_LOCKED_CAPABILITIES: readonly ConfigurableCapabilityKey[] = [
@@ -108,6 +142,9 @@ export interface LcPolicyFlags {
   bookingFreezeNotice: string | null;
   maxAdvanceBookingDays: number | null;
   relocationsEnabled: boolean;
+  scoringAggregationMode: ScoringAggregationMode;
+  activeScoringPeriod: string;
+  scoringSubmissionsEnabled: boolean;
 }
 
 export const DEFAULT_LC_CONFIG: LcPolicyFlags = {
@@ -116,6 +153,9 @@ export const DEFAULT_LC_CONFIG: LcPolicyFlags = {
   bookingFreezeNotice: null,
   maxAdvanceBookingDays: null,
   relocationsEnabled: true,
+  scoringAggregationMode: 'RAW_ACCUMULATIVE',
+  activeScoringPeriod: DEFAULT_SCORING_PERIOD,
+  scoringSubmissionsEnabled: true,
 };
 
 const CAPABILITY_BY_TIER: Record<SeatTier, SeatCapabilities> = {
@@ -127,6 +167,10 @@ const CAPABILITY_BY_TIER: Record<SeatTier, SeatCapabilities> = {
     canManageSeats: true,
     canManageOrgUnits: true,
     canManageConfig: true,
+    canSubmitScoringBatch: true,
+    canApproveScores: true,
+    canLogPrivateScores: true,
+    canManageScoringRegistry: true,
     canSeeSuperAdmin: true,
   },
   eb_president: {
@@ -137,6 +181,10 @@ const CAPABILITY_BY_TIER: Record<SeatTier, SeatCapabilities> = {
     canManageSeats: true,
     canManageOrgUnits: true,
     canManageConfig: true,
+    canSubmitScoringBatch: true,
+    canApproveScores: false,
+    canLogPrivateScores: false,
+    canManageScoringRegistry: true,
     canSeeSuperAdmin: false,
   },
   eb: {
@@ -147,6 +195,10 @@ const CAPABILITY_BY_TIER: Record<SeatTier, SeatCapabilities> = {
     canManageSeats: false,
     canManageOrgUnits: false,
     canManageConfig: false,
+    canSubmitScoringBatch: true,
+    canApproveScores: false,
+    canLogPrivateScores: false,
+    canManageScoringRegistry: false,
     canSeeSuperAdmin: false,
   },
   officer_sd_ops: {
@@ -157,6 +209,10 @@ const CAPABILITY_BY_TIER: Record<SeatTier, SeatCapabilities> = {
     canManageSeats: false,
     canManageOrgUnits: false,
     canManageConfig: false,
+    canSubmitScoringBatch: true,
+    canApproveScores: false,
+    canLogPrivateScores: false,
+    canManageScoringRegistry: false,
     canSeeSuperAdmin: false,
   },
   officer_sc: {
@@ -167,6 +223,10 @@ const CAPABILITY_BY_TIER: Record<SeatTier, SeatCapabilities> = {
     canManageSeats: false,
     canManageOrgUnits: false,
     canManageConfig: false,
+    canSubmitScoringBatch: true,
+    canApproveScores: false,
+    canLogPrivateScores: false,
+    canManageScoringRegistry: false,
     canSeeSuperAdmin: false,
   },
   officer_sd: {
@@ -177,6 +237,24 @@ const CAPABILITY_BY_TIER: Record<SeatTier, SeatCapabilities> = {
     canManageSeats: false,
     canManageOrgUnits: false,
     canManageConfig: false,
+    canSubmitScoringBatch: true,
+    canApproveScores: false,
+    canLogPrivateScores: false,
+    canManageScoringRegistry: false,
+    canSeeSuperAdmin: false,
+  },
+  member: {
+    canBookSlots: false,
+    canBookAnyUnit: false,
+    canMutateAnySlot: false,
+    canBackfillPastDates: false,
+    canManageSeats: false,
+    canManageOrgUnits: false,
+    canManageConfig: false,
+    canSubmitScoringBatch: false,
+    canApproveScores: false,
+    canLogPrivateScores: false,
+    canManageScoringRegistry: false,
     canSeeSuperAdmin: false,
   },
 };
@@ -222,6 +300,9 @@ export function resolveEffectiveCapabilities({
   if (tier === 'super_admin') {
     return getCapabilitiesForTier('super_admin');
   }
+  if (tier === 'member') {
+    return getCapabilitiesForTier('member');
+  }
 
   const resolved: SeatCapabilities = {
     ...CAPABILITY_BY_TIER[tier],
@@ -262,8 +343,16 @@ export function resolveEffectiveCapabilities({
 }
 
 export const SUPER_ADMIN_SEAT_CODE = 'SUPER_ADMIN';
+export const SCORE_AUTHORITY_SEAT_CODE = 'SecGen';
 export const MASKED_SUPER_ADMIN_LABEL = 'Platform Maintenance';
 export const MASKED_SUPER_ADMIN_ROLE = 'system';
+
+export function isScoreAuthoritySeat(
+  user: { tier: SeatTier; seatCode: string } | null | undefined,
+): boolean {
+  if (!user) return false;
+  return user.tier === 'super_admin' || user.seatCode === SCORE_AUTHORITY_SEAT_CODE;
+}
 
 export const TIER_LABELS: Record<SeatTier, string> = {
   super_admin: MASKED_SUPER_ADMIN_LABEL,
@@ -272,4 +361,5 @@ export const TIER_LABELS: Record<SeatTier, string> = {
   officer_sd_ops: 'Calendar Ops Lead (PNSDD)',
   officer_sc: 'Standing Committee Officer',
   officer_sd: 'Support Division Director',
+  member: 'NVMSA Member',
 };

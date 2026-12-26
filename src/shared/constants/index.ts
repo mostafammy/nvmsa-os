@@ -2,6 +2,7 @@ export * from './palette';
 export * from './roles';
 export * from './committees';
 export * from './divisions';
+export * from './scoring';
 
 import { STANDING_COMMITTEES, type CanonicalUnitMetadata } from './committees';
 import { SUPPORT_DIVISIONS } from './divisions';
