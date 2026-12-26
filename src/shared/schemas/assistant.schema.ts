@@ -188,10 +188,32 @@ export const AssistantProposalViewSchema = z.object({
   commitResults: z.array(ProposalMemberItemSchema).optional(),
 });
 
+export const MemberDisambiguationCandidateSchema = z.object({
+  memberId: z.string(),
+  fullName: z.string(),
+  orgUnitId: z.string(),
+  membershipStatus: z.string().optional(),
+});
+
+export const MemberDisambiguationGroupSchema = z.object({
+  query: z.string(),
+  orgUnitHint: z.string().nullable(),
+  candidates: z.array(MemberDisambiguationCandidateSchema).min(1).max(6),
+});
+
+export const MemberDisambiguationArtifactSchema = z.object({
+  id: z.string(),
+  groups: z.array(MemberDisambiguationGroupSchema).min(1).max(12),
+});
+
 export const AssistantUiArtifactSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('proposal'),
     proposal: AssistantProposalViewSchema,
+  }),
+  z.object({
+    type: z.literal('disambiguation'),
+    disambiguation: MemberDisambiguationArtifactSchema,
   }),
   z.object({
     type: z.literal('citation'),

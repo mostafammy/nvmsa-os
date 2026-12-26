@@ -11,6 +11,9 @@ import type {
   AssistantToolCategorySchema,
   AssistantUiArtifactSchema,
   AssistantUiContextSchema,
+  MemberDisambiguationArtifactSchema,
+  MemberDisambiguationCandidateSchema,
+  MemberDisambiguationGroupSchema,
   AuditLogQuerySchema,
   ConfirmProposalInputSchema,
   GetLeaderboardToolInputSchema,
@@ -243,6 +246,9 @@ export type AssistantProposalView = z.infer<typeof AssistantProposalViewSchema>;
 export type AssistantToolCategory = z.infer<typeof AssistantToolCategorySchema>;
 export type AssistantToolCallRecord = z.infer<typeof AssistantToolCallRecordSchema>;
 export type AssistantUiArtifact = z.infer<typeof AssistantUiArtifactSchema>;
+export type MemberDisambiguationCandidate = z.infer<typeof MemberDisambiguationCandidateSchema>;
+export type MemberDisambiguationGroup = z.infer<typeof MemberDisambiguationGroupSchema>;
+export type MemberDisambiguationArtifact = z.infer<typeof MemberDisambiguationArtifactSchema>;
 export type AssistantUiContext = z.infer<typeof AssistantUiContextSchema>;
 export type GetLeaderboardToolInput = z.infer<typeof GetLeaderboardToolInputSchema>;
 export type GetPendingQueueToolInput = z.infer<typeof GetPendingQueueToolInputSchema>;
