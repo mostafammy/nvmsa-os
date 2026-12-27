@@ -439,8 +439,6 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                 className="fixed inset-0"
                 style={{
                   backgroundColor: isDesktop ? 'rgb(0 0 0 / 0.28)' : 'rgb(0 0 0 / 0.62)',
-                  backdropFilter: isDesktop && !isSideBySide ? 'blur(8px) saturate(120%)' : undefined,
-                  WebkitBackdropFilter: isDesktop && !isSideBySide ? 'blur(8px) saturate(120%)' : undefined,
                   pointerEvents: isSideBySide ? 'none' : 'auto',
                   willChange: 'opacity',
                 }}
@@ -477,7 +475,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                           : 'min(448px, calc(100vw - 1.5rem))',
                         transition: prefersReducedMotion
                           ? 'none'
-                          : 'width 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          : 'width 440ms cubic-bezier(0.22, 1, 0.36, 1)',
                       }
                     : {
                         left: 0,
@@ -515,65 +513,88 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                   }}
                 />
 
-                {/* Morphing Obsidian Shell — symmetric macOS Dock genie (560ms open & close) */}
+                {/* Morphing Frosted Glass Shell — pure GPU glide in split mode, macOS Dock genie standalone */}
                 <m.div
                   initial={
                     prefersReducedMotion
                       ? { opacity: 0 }
-                      : {
-                          clipPath: morph.collapsedClipPath,
-                          opacity: 0.98,
-                        }
+                      : isSideBySide
+                        ? { opacity: 0, x: 32, scale: 0.965 }
+                        : {
+                            clipPath: morph.collapsedClipPath,
+                            opacity: 0.98,
+                          }
                   }
                   animate={
                     prefersReducedMotion
                       ? { opacity: 1, transition: { duration: 0.16 } }
-                      : {
-                          clipPath: morph.expandedClipPath,
-                          opacity: 1,
-                          transition: {
-                            clipPath: { duration: GENIE_DURATION, ease: GENIE_OPEN_EASE },
-                            opacity: { duration: 0.2, ease: 'easeOut' },
-                          },
-                        }
+                      : isSideBySide
+                        ? {
+                            opacity: 1,
+                            x: 0,
+                            scale: 1,
+                            transition: { duration: 0.44, ease: ENTER_EASE },
+                          }
+                        : {
+                            clipPath: morph.expandedClipPath,
+                            opacity: 1,
+                            transition: {
+                              clipPath: { duration: GENIE_DURATION, ease: GENIE_OPEN_EASE },
+                              opacity: { duration: 0.2, ease: 'easeOut' },
+                            },
+                          }
                   }
                   exit={
                     prefersReducedMotion
                       ? { opacity: 0, transition: { duration: 0.16 } }
                       : dismissedByDragRef.current
                         ? { opacity: 0, transition: { duration: 0.18 } }
-                        : {
-                            clipPath: closeMorph.collapsedClipPath,
-                            opacity: 0,
-                            transition: {
-                              clipPath: { duration: 0.42, ease: GENIE_CLOSE_EASE },
-                              opacity: { duration: 0.12, delay: 0.34 },
-                            },
-                          }
+                        : isSideBySide
+                          ? {
+                              opacity: 0,
+                              x: 32,
+                              scale: 0.965,
+                              transition: { duration: 0.32, ease: EXIT_EASE },
+                            }
+                          : {
+                              clipPath: closeMorph.collapsedClipPath,
+                              opacity: 0,
+                              transition: {
+                                clipPath: { duration: 0.42, ease: GENIE_CLOSE_EASE },
+                                opacity: { duration: 0.12, delay: 0.34 },
+                              },
+                            }
                   }
                   className="relative flex h-full w-full flex-col border"
                   style={{
                     borderRadius: panelBorderRadius,
                     borderColor: 'rgb(255 241 214 / 0.18)',
-                    backgroundColor: 'rgb(20 16 12 / 0.76)',
-                    backdropFilter: 'blur(28px) saturate(165%)',
-                    WebkitBackdropFilter: 'blur(28px) saturate(165%)',
+                    backgroundColor: 'rgb(20 16 12 / 0.80)',
+                    backdropFilter: 'blur(18px) saturate(150%)',
+                    WebkitBackdropFilter: 'blur(18px) saturate(150%)',
                     backgroundImage:
                       'linear-gradient(160deg, rgb(255 241 214 / 0.055), transparent 36%), radial-gradient(24rem 11rem at 18% 0%, rgb(229 162 36 / 0.16), transparent 72%)',
                     overflow: 'hidden',
-                    willChange: prefersReducedMotion ? 'opacity' : 'clip-path, opacity',
+                    willChange: prefersReducedMotion
+                      ? 'opacity'
+                      : isSideBySide
+                        ? 'transform, opacity'
+                        : 'clip-path, opacity',
                   }}
                 >
                   {/* Hibis Solar Gold genie glow + rim mirrors cleanly on open & close */}
                   <m.div
                     aria-hidden="true"
-                    initial={{ opacity: prefersReducedMotion ? 0 : 0.95 }}
+                    initial={{ opacity: prefersReducedMotion || isSideBySide ? 0 : 0.95 }}
                     animate={{
                       opacity: 0,
                       transition: { duration: 0.62, ease: ENTER_EASE },
                     }}
                     exit={{
-                      opacity: prefersReducedMotion || dismissedByDragRef.current ? 0 : 0.92,
+                      opacity:
+                        prefersReducedMotion || dismissedByDragRef.current || isSideBySide
+                          ? 0
+                          : 0.92,
                       transition: { duration: 0.36, ease: GENIE_CLOSE_EASE },
                     }}
                     style={{
@@ -590,21 +611,21 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                   {/* Genie-scaled interior: magnifies out of button center on open and pulls into the elevated landing spot on close */}
                   <m.div
                     initial={
-                      prefersReducedMotion
-                        ? { opacity: 0 }
+                      prefersReducedMotion || isSideBySide
+                        ? { opacity: isSideBySide ? 1 : 0 }
                         : { opacity: 0, scale: 0.84 }
                     }
                     animate={{
                       opacity: 1,
                       scale: 1,
                       transition: {
-                        delay: prefersReducedMotion ? 0 : 0.06,
-                        duration: prefersReducedMotion ? 0.14 : 0.46,
-                        ease: GENIE_OPEN_EASE,
+                        delay: prefersReducedMotion || isSideBySide ? 0 : 0.06,
+                        duration: prefersReducedMotion ? 0.14 : isSideBySide ? 0.24 : 0.46,
+                        ease: isSideBySide ? ENTER_EASE : GENIE_OPEN_EASE,
                       },
                     }}
                     exit={
-                      prefersReducedMotion
+                      prefersReducedMotion || isSideBySide
                         ? { opacity: 0, transition: { duration: 0.14 } }
                         : {
                             opacity: 0,

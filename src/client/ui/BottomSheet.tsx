@@ -35,6 +35,23 @@ const MORPH_CLOSE_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const ENTER_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const EXIT_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
+const SPLIT_MOTION_MS = 440;
+const SPLIT_MOTION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+function computeSplitTransform(offsetEndPx: number, viewportWidth: number): string {
+  if (offsetEndPx <= 0 || viewportWidth < 1024) {
+    return 'none';
+  }
+  const leftZoneStart = 24;
+  const leftZoneEnd = viewportWidth - offsetEndPx - 20;
+  const availableWidth = Math.max(320, leftZoneEnd - leftZoneStart);
+  const naturalSheetWidth = Math.min(512, viewportWidth - 48);
+  const fitScale = Math.min(1, availableWidth / naturalSheetWidth);
+  const targetCenter = (leftZoneStart + leftZoneEnd) / 2;
+  const shiftX = Math.round(targetCenter - viewportWidth / 2);
+  return `translate3d(${shiftX}px, 0, 0) scale(${fitScale.toFixed(3)})`;
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -89,6 +106,7 @@ export function BottomSheet({
   children,
 }: BottomSheetProps) {
   const backdropRef = useRef<HTMLDivElement>(null);
+  const splitWrapperRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const dragStartY = useRef<number | null>(null);
@@ -100,6 +118,9 @@ export function BottomSheet({
   const [phase, setPhase] = useState<'enter' | 'open' | 'exit'>('enter');
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280,
+  );
 
   const disableEscapeRef = useRef(disableEscape);
   const disableFocusTrapRef = useRef(disableFocusTrap);
@@ -185,7 +206,7 @@ export function BottomSheet({
           content.style.transform = 'translate3d(0, 0, 0)';
         }
 
-        backdrop.style.transition = `opacity 300ms ${ENTER_EASING}, padding-inline-end 420ms ${ENTER_EASING}, background-color 380ms ${ENTER_EASING}`;
+        backdrop.style.transition = `opacity 300ms ${ENTER_EASING}, background-color 360ms ${ENTER_EASING}`;
         backdrop.style.opacity = '1';
 
         const settleTimer = window.setTimeout(() => {
@@ -216,7 +237,7 @@ export function BottomSheet({
       panel.style.transition = `transform ${SHEET_OPEN_MS}ms ${ENTER_EASING}, opacity 260ms ${ENTER_EASING}`;
       panel.style.opacity = '1';
       panel.style.transform = 'translate3d(0, 0, 0) scale(1)';
-      backdrop.style.transition = `opacity 280ms ${ENTER_EASING}, padding-inline-end 420ms ${ENTER_EASING}, background-color 380ms ${ENTER_EASING}`;
+      backdrop.style.transition = `opacity 280ms ${ENTER_EASING}, background-color 360ms ${ENTER_EASING}`;
       backdrop.style.opacity = '1';
 
       const timer = window.setTimeout(() => {
@@ -242,6 +263,12 @@ export function BottomSheet({
     if (originRect) {
       const currentRect = panel.getBoundingClientRect();
       const originRadius = getOriginRadiusPx(sourceEl);
+
+      // Clear split wrapper transform so position: fixed morph uses true viewport coords.
+      if (splitWrapperRef.current) {
+        splitWrapperRef.current.style.transition = 'none';
+        splitWrapperRef.current.style.transform = 'none';
+      }
 
       // Pin panel at its live current box so return morph starts smoothly from exact spot.
       panel.style.position = 'fixed';
@@ -341,6 +368,7 @@ export function BottomSheet({
     };
 
     const handleViewportResize = () => {
+      setViewportWidth(window.innerWidth);
       const vv = window.visualViewport;
       if (!vv) return;
       const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
@@ -348,12 +376,14 @@ export function BottomSheet({
     };
 
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleViewportResize);
     window.visualViewport?.addEventListener('resize', handleViewportResize);
     window.visualViewport?.addEventListener('scroll', handleViewportResize);
 
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleViewportResize);
       window.visualViewport?.removeEventListener('resize', handleViewportResize);
       window.visualViewport?.removeEventListener('scroll', handleViewportResize);
     };
@@ -383,25 +413,25 @@ export function BottomSheet({
 
   if (!rendered) return null;
 
+  const reduced = prefersReducedMotion();
+  const splitTransform = computeSplitTransform(offsetEndPx, viewportWidth);
+
   const glassBackdropStyle = glass
     ? {
-        backgroundColor: offsetEndPx > 0 ? 'rgb(0 0 0 / 0.28)' : 'rgb(0 0 0 / 0.38)',
-        backdropFilter: 'blur(10px) saturate(125%)',
-        WebkitBackdropFilter: 'blur(10px) saturate(125%)',
-        paddingInlineEnd: offsetEndPx > 0 ? `${offsetEndPx + 24}px` : undefined,
-        transition: prefersReducedMotion()
+        backgroundColor: offsetEndPx > 0 ? 'rgb(0 0 0 / 0.24)' : 'rgb(0 0 0 / 0.36)',
+        transition: reduced
           ? 'none'
-          : 'opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), padding-inline-end 420ms cubic-bezier(0.22, 1, 0.36, 1), background-color 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+          : `opacity 300ms ${ENTER_EASING}, background-color ${SPLIT_MOTION_MS}ms ${SPLIT_MOTION_EASING}`,
       }
     : undefined;
 
   const glassSheetStyle = glass
     ? {
-        backgroundColor: 'rgb(20 16 12 / 0.78)',
+        backgroundColor: 'rgb(20 16 12 / 0.80)',
         backgroundImage:
           'linear-gradient(160deg, rgb(255 241 214 / 0.06), transparent 34%), radial-gradient(26rem 14rem at 0% 0%, rgb(229 162 36 / 0.14), transparent 70%)',
-        backdropFilter: 'blur(28px) saturate(165%)',
-        WebkitBackdropFilter: 'blur(28px) saturate(165%)',
+        backdropFilter: 'blur(18px) saturate(150%)',
+        WebkitBackdropFilter: 'blur(18px) saturate(150%)',
         borderColor: 'rgb(255 241 214 / 0.18)',
         boxShadow:
           '0 28px 80px -20px rgb(0 0 0 / 0.88), inset 0 1px 0 rgb(255 241 214 / 0.18), inset 0 0 0 1px rgb(246 196 83 / 0.06)',
@@ -424,20 +454,32 @@ export function BottomSheet({
       onClick={() => onCloseRef.current()}
     >
       <div
-        ref={sheetRef}
-        className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
+        ref={splitWrapperRef}
+        className="flex w-full max-w-lg justify-center"
         style={{
-          willChange: 'transform, opacity, width, height, left, top, border-radius',
-          ...glassSheetStyle,
-          ...(dragOffsetY > 0
-            ? {
-                transform: `translate3d(0, ${dragOffsetY}px, 0)`,
-                transition: 'none',
-              }
-            : {}),
+          transform: open ? splitTransform : 'none',
+          transformOrigin: 'center center',
+          transition: reduced
+            ? 'none'
+            : `transform ${SPLIT_MOTION_MS}ms ${SPLIT_MOTION_EASING}`,
+          willChange: offsetEndPx > 0 ? 'transform' : undefined,
         }}
-        onClick={(event) => event.stopPropagation()}
       >
+        <div
+          ref={sheetRef}
+          className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
+          style={{
+            willChange: 'transform, opacity, width, height, left, top, border-radius',
+            ...glassSheetStyle,
+            ...(dragOffsetY > 0
+              ? {
+                  transform: `translate3d(0, ${dragOffsetY}px, 0)`,
+                  transition: 'none',
+                }
+              : {}),
+          }}
+          onClick={(event) => event.stopPropagation()}
+        >
         <div
           ref={contentRef}
           className="flex min-h-0 flex-1 flex-col"
@@ -478,6 +520,7 @@ export function BottomSheet({
           <div className="mx-6 h-px bg-line" />
           <div className="overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
         </div>
+      </div>
       </div>
     </div>,
     document.body,
