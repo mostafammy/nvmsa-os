@@ -1,13 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
-import { Lock, RotateCcw, Search, Shield } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, Lock, RotateCcw, Search, Shield } from 'lucide-react';
 import {
-  ADMIN_DASHBOARD_CAPABILITIES,
   canActorManageTargetTier,
   CONFIGURABLE_CAPABILITIES,
   getTierRank,
-  resolveEffectiveCapabilities,
   TIER_LABELS,
-  type CapabilityCategory,
   type ConfigurableCapabilityKey,
   type SeatCapabilities,
   type SeatTier,
@@ -15,7 +12,6 @@ import {
 } from '@shared/constants';
 import type {
   LcConfig,
-  NullableConfigurableCapabilitiesDto,
   PermissionsOverviewResponse,
   SeatOverrideView,
   TierPolicyView,
@@ -25,8 +21,16 @@ import type {
 import { useSlidingPill } from '../../../core/motion/useSlidingPill';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
+import {
+  countCategoryEnabled,
+  getLockBadgeText,
+  GROUPED_CAPABILITIES,
+  hasAdminCapability,
+  wouldResetEscalate,
+} from '../utils/admin-ui.helpers';
 
 type PermissionsSubView = 'ladder' | 'seats' | 'members';
+type SeatQuickFilter = 'all' | 'admin' | 'custom';
 
 const LazyMemberAccessPanel = lazy(() =>
   import('./MemberAccessPanel').then((mod) => ({ default: mod.MemberAccessPanel })),
@@ -38,70 +42,37 @@ const SUB_VIEWS: ReadonlyArray<{ id: PermissionsSubView; label: string }> = [
   { id: 'members', label: 'Local Team & Members' },
 ];
 
-const CATEGORY_ORDER: ReadonlyArray<{ key: CapabilityCategory; label: string }> = [
-  { key: 'Governance', label: 'Admin & Governance' },
-  { key: 'Calendar', label: 'Content Calendar' },
-  { key: 'Scoring', label: 'Scoring Engine' },
+const SEAT_FILTERS: ReadonlyArray<{ id: SeatQuickFilter; label: string }> = [
+  { id: 'all', label: 'All Seats' },
+  { id: 'admin', label: 'Admin Access' },
+  { id: 'custom', label: 'Custom Overrides' },
 ];
 
-const GROUPED_CAPABILITIES = CATEGORY_ORDER.map((cat) => ({
-  ...cat,
-  items: CONFIGURABLE_CAPABILITIES.filter((cap) => cap.category === cat.key),
-}));
+export interface PermissionsFocusTarget {
+  subView: 'seats' | 'members';
+  query: string;
+  nonce: number;
+}
 
 interface PermissionsMatrixPanelProps {
   overview: PermissionsOverviewResponse;
   actorTier: SeatTier;
   actorCapabilities: SeatCapabilities;
   requiresReason: boolean;
+  reason: string;
+  onReasonChange: (next: string) => void;
+  focusTarget?: PermissionsFocusTarget | null;
   isBusy: boolean;
   onUpdateTier: (tier: VisibleSeatTier, payload: UpdateTierPolicyInput) => void;
   onUpdateSeatOverride: (seatCode: string, payload: UpdateSeatOverrideInput) => void;
   onResetSeatOverride: (seatCode: string, reason?: string) => void;
 }
 
-function wouldResetEscalate(
-  tier: VisibleSeatTier,
-  tierPolicy: TierPolicyView | undefined,
-  overrides: NullableConfigurableCapabilitiesDto,
-  lcConfig: LcConfig,
-  actorCapabilities: SeatCapabilities,
-): boolean {
-  if (actorCapabilities.canSeeSuperAdmin) return false;
-  const current = resolveEffectiveCapabilities({
-    tier,
-    tierPolicy,
-    seatOverride: overrides,
-    lcConfig,
-  });
-  const baseline = resolveEffectiveCapabilities({
-    tier,
-    tierPolicy,
-    seatOverride: null,
-    lcConfig,
-  });
-  return CONFIGURABLE_CAPABILITIES.some(
-    ({ key }) => !current[key] && baseline[key] && !actorCapabilities[key],
-  );
-}
-
-function getLockBadgeText(actorTier: SeatTier, targetTier: SeatTier): string {
-  if (actorTier !== 'super_admin' && getTierRank(actorTier) === getTierRank(targetTier)) {
-    return 'Your Rank · Locked';
-  }
-  return 'Higher Authority · Locked';
-}
-
-function hasAdminCapability(
-  caps: Record<ConfigurableCapabilityKey, boolean>,
-): boolean {
-  return ADMIN_DASHBOARD_CAPABILITIES.some((key) => caps[key]);
-}
-
 function CapabilityTogglePill({
   enabled,
   locked,
   overridden,
+  ariaLabel,
   tooltip,
   disabled,
   onClick,
@@ -109,6 +80,7 @@ function CapabilityTogglePill({
   enabled: boolean;
   locked: boolean;
   overridden?: boolean;
+  ariaLabel: string;
   tooltip: string;
   disabled: boolean;
   onClick: () => void;
@@ -117,6 +89,7 @@ function CapabilityTogglePill({
     <button
       type="button"
       disabled={disabled || locked}
+      aria-label={ariaLabel}
       aria-pressed={enabled}
       title={tooltip}
       onClick={onClick}
@@ -128,7 +101,7 @@ function CapabilityTogglePill({
             : 'cursor-pointer border-line bg-elevated text-muted hover:border-line-strong hover:text-ink'
       }`}
     >
-      {locked && <Lock className="h-3 w-3" />}
+      {locked && <Lock className="h-3 w-3" aria-hidden="true" />}
       <span>{enabled ? 'Allowed' : 'Blocked'}</span>
       {overridden && (
         <span
@@ -140,8 +113,39 @@ function CapabilityTogglePill({
   );
 }
 
+function CategoryCountPills({
+  caps,
+}: {
+  caps: Record<ConfigurableCapabilityKey, boolean>;
+}) {
+  const gov = countCategoryEnabled(caps, 'Governance');
+  const cal = countCategoryEnabled(caps, 'Calendar');
+  const score = countCategoryEnabled(caps, 'Scoring');
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] tabular-nums">
+      <Badge
+        className={
+          gov.enabled > 0
+            ? 'border-brand-glow/35 bg-brand-soft text-brand-text'
+            : 'border-line bg-sunken text-muted'
+        }
+      >
+        Gov {gov.enabled}/{gov.total}
+      </Badge>
+      <Badge className="border-line bg-sunken text-ink-soft">
+        Cal {cal.enabled}/{cal.total}
+      </Badge>
+      <Badge className="border-line bg-sunken text-ink-soft">
+        Score {score.enabled}/{score.total}
+      </Badge>
+    </div>
+  );
+}
+
 function TierLadderCard({
   policy,
+  expanded,
+  onToggleExpand,
   actorTier,
   actorCapabilities,
   requiresReason,
@@ -150,6 +154,8 @@ function TierLadderCard({
   onToggle,
 }: {
   policy: TierPolicyView;
+  expanded: boolean;
+  onToggleExpand: () => void;
   actorTier: SeatTier;
   actorCapabilities: SeatCapabilities;
   requiresReason: boolean;
@@ -168,75 +174,92 @@ function TierLadderCard({
 
   return (
     <article className="panel space-y-3 p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggleExpand}
+        className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 text-start"
+      >
         <div className="flex flex-wrap items-center gap-2">
+          {expanded ? (
+            <ChevronDown className="h-4 w-4 shrink-0 text-brand-text" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+          )}
           <h4 className="text-[15px] font-medium text-ink">{TIER_LABELS[policy.tier]}</h4>
-          <Badge className="border-line bg-sunken text-muted">
+          <Badge className="border-line bg-sunken text-muted tabular-nums">
             Rank {getTierRank(policy.tier)}
           </Badge>
           {adminActive && (
             <Badge className="border-brand-glow/35 bg-brand-soft text-brand-text">
-              <Shield className="mr-1 h-3 w-3" />
+              <Shield className="mr-1 h-3 w-3" aria-hidden="true" />
               Admin Access
             </Badge>
           )}
           {!canManage && (
             <Badge className="border-amber-400/35 bg-amber-500/15 text-amber-200">
-              <Lock className="mr-1 h-3 w-3" />
+              <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
               {lockLabel}
             </Badge>
           )}
         </div>
-        <span className="font-mono text-[12px] text-muted">{policy.tier}</span>
-      </div>
+        <CategoryCountPills caps={policy} />
+      </button>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {GROUPED_CAPABILITIES.map((group) => (
-          <div
-            key={group.key}
-            className={`space-y-2 rounded-xl border border-line bg-sunken/70 p-3 ${
-              group.key === 'Scoring' ? 'sm:col-span-2' : ''
-            }`}
-          >
-            <p className="text-[12px] font-medium text-ink-soft">
-              {group.label}
-            </p>
-            <div className={group.key === 'Scoring' ? 'grid grid-cols-1 gap-1.5 sm:grid-cols-2' : 'space-y-1.5'}>
-              {group.items.map(({ key, label, description }) => {
-                const enabled = policy[key];
-                const escalationLocked =
-                  !actorCapabilities.canSeeSuperAdmin &&
-                  !enabled &&
-                  !actorCapabilities[key];
-                const locked = !canManage || escalationLocked;
-                const tooltip = !canManage
-                  ? lockLabel
-                  : escalationLocked
-                    ? 'You can only grant permissions you personally hold.'
-                    : `${TIER_LABELS[policy.tier]} · ${label} — ${description}`;
+      {expanded && (
+        <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
+          {GROUPED_CAPABILITIES.map((group) => (
+            <div
+              key={group.key}
+              className={`space-y-2 rounded-xl border border-line bg-sunken/70 p-3 ${
+                group.key === 'Scoring' ? 'sm:col-span-2' : ''
+              }`}
+            >
+              <p className="text-[12px] font-medium text-ink-soft">{group.label}</p>
+              <div
+                className={
+                  group.key === 'Scoring' ? 'grid grid-cols-1 gap-1.5 sm:grid-cols-2' : 'space-y-1.5'
+                }
+              >
+                {group.items.map(({ key, label, description }) => {
+                  const enabled = policy[key];
+                  const escalationLocked =
+                    !actorCapabilities.canSeeSuperAdmin &&
+                    !enabled &&
+                    !actorCapabilities[key];
+                  const locked = !canManage || escalationLocked;
+                  const tooltip = !canManage
+                    ? lockLabel
+                    : escalationLocked
+                      ? 'You can only grant permissions you personally hold.'
+                      : missingReason
+                        ? 'Enter a System Audit Reason (3+ chars) above first.'
+                        : `${TIER_LABELS[policy.tier]} · ${label} — ${description}`;
 
-                return (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="min-w-0 truncate text-[13px] text-ink-soft" title={description}>
-                      {label}
-                    </span>
-                    <CapabilityTogglePill
-                      enabled={enabled}
-                      locked={locked}
-                      tooltip={tooltip}
-                      disabled={isBusy || missingReason}
-                      onClick={() => onToggle(policy.tier, key, !enabled)}
-                    />
-                  </div>
-                );
-              })}
+                  return (
+                    <div key={key} className="flex items-center justify-between gap-2">
+                      <span
+                        className="min-w-0 truncate text-[13px] text-ink-soft"
+                        title={description}
+                      >
+                        {label}
+                      </span>
+                      <CapabilityTogglePill
+                        enabled={enabled}
+                        locked={locked}
+                        ariaLabel={`${label} for ${TIER_LABELS[policy.tier]}`}
+                        tooltip={tooltip}
+                        disabled={isBusy || missingReason}
+                        onClick={() => onToggle(policy.tier, key, !enabled)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </article>
   );
 }
@@ -245,6 +268,8 @@ function SeatOverrideCard({
   seat,
   tierPolicy,
   lcConfig,
+  expanded,
+  onToggleExpand,
   actorTier,
   actorCapabilities,
   requiresReason,
@@ -256,6 +281,8 @@ function SeatOverrideCard({
   seat: SeatOverrideView;
   tierPolicy: TierPolicyView | undefined;
   lcConfig: LcConfig;
+  expanded: boolean;
+  onToggleExpand: () => void;
   actorTier: SeatTier;
   actorCapabilities: SeatCapabilities;
   requiresReason: boolean;
@@ -282,30 +309,44 @@ function SeatOverrideCard({
   return (
     <article className="panel space-y-3 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[15px] font-medium text-ink">{seat.seatCode}</span>
-          <Badge>{TIER_LABELS[seat.tier]}</Badge>
-          <Badge className="border-line bg-sunken text-muted">
-            Rank {getTierRank(seat.tier)}
-          </Badge>
-          {adminActive && (
-            <Badge className="border-brand-glow/35 bg-brand-soft text-brand-text">
-              <Shield className="mr-1 h-3 w-3" />
-              Admin Access
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={onToggleExpand}
+          className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 text-start"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {expanded ? (
+              <ChevronDown className="h-4 w-4 shrink-0 text-brand-text" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+            )}
+            <span className="font-mono text-[15px] font-medium text-ink">{seat.seatCode}</span>
+            <Badge>{TIER_LABELS[seat.tier]}</Badge>
+            <Badge className="border-line bg-sunken text-muted tabular-nums">
+              Rank {getTierRank(seat.tier)}
             </Badge>
-          )}
-          {hasAnyOverride && (
-            <Badge className="border-brand-glow/30 bg-brand-soft text-brand-text">
-              Custom Override
-            </Badge>
-          )}
-          {!canManage && (
-            <Badge className="border-amber-400/35 bg-amber-500/15 text-amber-200">
-              <Lock className="mr-1 h-3 w-3" />
-              {lockLabel}
-            </Badge>
-          )}
-        </div>
+            {adminActive && (
+              <Badge className="border-brand-glow/35 bg-brand-soft text-brand-text">
+                <Shield className="mr-1 h-3 w-3" aria-hidden="true" />
+                Admin Access
+              </Badge>
+            )}
+            {hasAnyOverride && (
+              <Badge className="border-brand-glow/30 bg-brand-soft text-brand-text">
+                Custom Override
+              </Badge>
+            )}
+            {!canManage && (
+              <Badge className="border-amber-400/35 bg-amber-500/15 text-amber-200">
+                <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
+                {lockLabel}
+              </Badge>
+            )}
+          </div>
+          <CategoryCountPills caps={seat.effectiveCapabilities} />
+        </button>
+
         {hasAnyOverride && canManage && (
           <Button
             type="button"
@@ -319,62 +360,69 @@ function SeatOverrideCard({
             }
             onClick={() => onReset(seat.seatCode)}
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
             Reset to Tier
           </Button>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {GROUPED_CAPABILITIES.map((group) => (
-          <div
-            key={group.key}
-            className={`space-y-2 rounded-xl border border-line bg-sunken/70 p-3 ${
-              group.key === 'Scoring' ? 'sm:col-span-2' : ''
-            }`}
-          >
-            <p className="text-[12px] font-medium text-ink-soft">
-              {group.label}
-            </p>
-            <div className={group.key === 'Scoring' ? 'grid grid-cols-1 gap-1.5 sm:grid-cols-2' : 'space-y-1.5'}>
-              {group.items.map(({ key, label, description }) => {
-                const overrideVal = seat.overrides[key];
-                const isOverridden = overrideVal !== null && overrideVal !== undefined;
-                const effective = seat.effectiveCapabilities[key];
-                const escalationLocked =
-                  !actorCapabilities.canSeeSuperAdmin &&
-                  !effective &&
-                  !actorCapabilities[key];
-                const locked = !canManage || escalationLocked;
-                const tooltip = !canManage
-                  ? lockLabel
-                  : escalationLocked
-                    ? 'You can only grant permissions you personally hold.'
-                    : `${seat.seatCode} · ${label} — ${description}`;
+      {expanded && (
+        <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
+          {GROUPED_CAPABILITIES.map((group) => (
+            <div
+              key={group.key}
+              className={`space-y-2 rounded-xl border border-line bg-sunken/70 p-3 ${
+                group.key === 'Scoring' ? 'sm:col-span-2' : ''
+              }`}
+            >
+              <p className="text-[12px] font-medium text-ink-soft">{group.label}</p>
+              <div
+                className={
+                  group.key === 'Scoring' ? 'grid grid-cols-1 gap-1.5 sm:grid-cols-2' : 'space-y-1.5'
+                }
+              >
+                {group.items.map(({ key, label, description }) => {
+                  const overrideVal = seat.overrides[key];
+                  const isOverridden = overrideVal !== null && overrideVal !== undefined;
+                  const effective = seat.effectiveCapabilities[key];
+                  const escalationLocked =
+                    !actorCapabilities.canSeeSuperAdmin &&
+                    !effective &&
+                    !actorCapabilities[key];
+                  const locked = !canManage || escalationLocked;
+                  const tooltip = !canManage
+                    ? lockLabel
+                    : escalationLocked
+                      ? 'You can only grant permissions you personally hold.'
+                      : missingReason
+                        ? 'Enter a System Audit Reason (3+ chars) above first.'
+                        : `${seat.seatCode} · ${label} — ${description}`;
 
-                return (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="min-w-0 truncate text-[13px] text-ink-soft" title={description}>
-                      {label}
-                    </span>
-                    <CapabilityTogglePill
-                      enabled={effective}
-                      locked={locked}
-                      overridden={isOverridden}
-                      tooltip={tooltip}
-                      disabled={isBusy || missingReason}
-                      onClick={() => onToggleOverride(seat.seatCode, key, !effective)}
-                    />
-                  </div>
-                );
-              })}
+                  return (
+                    <div key={key} className="flex items-center justify-between gap-2">
+                      <span
+                        className="min-w-0 truncate text-[13px] text-ink-soft"
+                        title={description}
+                      >
+                        {label}
+                      </span>
+                      <CapabilityTogglePill
+                        enabled={effective}
+                        locked={locked}
+                        overridden={isOverridden}
+                        ariaLabel={`${label} for ${seat.seatCode}`}
+                        tooltip={tooltip}
+                        disabled={isBusy || missingReason}
+                        onClick={() => onToggleOverride(seat.seatCode, key, !effective)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </article>
   );
 }
@@ -384,16 +432,34 @@ export function PermissionsMatrixPanel({
   actorTier,
   actorCapabilities,
   requiresReason,
+  reason,
+  onReasonChange,
+  focusTarget,
   isBusy,
   onUpdateTier,
   onUpdateSeatOverride,
   onResetSeatOverride,
 }: PermissionsMatrixPanelProps) {
   const [subView, setSubView] = useState<PermissionsSubView>('ladder');
-  const [reason, setReason] = useState('');
   const [seatSearch, setSeatSearch] = useState('');
+  const [seatFilter, setSeatFilter] = useState<SeatQuickFilter>('all');
+  const [expandedTiers, setExpandedTiers] = useState<Record<string, boolean>>({});
+  const [expandedSeats, setExpandedSeats] = useState<Record<string, boolean>>({});
+  const [memberInitialSearch, setMemberInitialSearch] = useState('');
 
   const { containerRef: switcherRef, registerItem, pillStyle } = useSlidingPill(subView);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    setSubView(focusTarget.subView);
+    if (focusTarget.subView === 'seats') {
+      setSeatFilter('all');
+      setSeatSearch(focusTarget.query);
+      setExpandedSeats((prev) => ({ ...prev, [focusTarget.query]: true }));
+    } else {
+      setMemberInitialSearch(focusTarget.query);
+    }
+  }, [focusTarget]);
 
   const tierPolicyByTier = useMemo(() => {
     const map = new Map<VisibleSeatTier, TierPolicyView>();
@@ -408,10 +474,34 @@ export function PermissionsMatrixPanel({
     [overview.tiers],
   );
 
+  const allTiersExpanded =
+    sortedTiers.length > 0 && sortedTiers.every((t) => Boolean(expandedTiers[t.tier]));
+
+  const toggleAllTiers = () => {
+    if (allTiersExpanded) {
+      setExpandedTiers({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const policy of sortedTiers) next[policy.tier] = true;
+      setExpandedTiers(next);
+    }
+  };
+
   const filteredSeats = useMemo(() => {
     const q = seatSearch.trim().toLowerCase();
     return [...overview.seats]
       .filter((seat) => {
+        if (seatFilter === 'admin' && !hasAdminCapability(seat.effectiveCapabilities)) {
+          return false;
+        }
+        if (
+          seatFilter === 'custom' &&
+          !CONFIGURABLE_CAPABILITIES.some(
+            ({ key }) => seat.overrides[key] !== null && seat.overrides[key] !== undefined,
+          )
+        ) {
+          return false;
+        }
         if (!q) return true;
         return (
           seat.seatCode.toLowerCase().includes(q) ||
@@ -423,31 +513,13 @@ export function PermissionsMatrixPanel({
         const rankDiff = getTierRank(b.tier) - getTierRank(a.tier);
         return rankDiff !== 0 ? rankDiff : a.seatCode.localeCompare(b.seatCode);
       });
-  }, [overview.seats, seatSearch]);
+  }, [overview.seats, seatFilter, seatSearch]);
 
   return (
     <div className="space-y-4">
-      {requiresReason && (
-        <div className="panel p-4">
-          <label htmlFor="perm-audit-reason" className="field-label">
-            System Audit Reason (required before changing roles or permissions)
-          </label>
-          <input
-            id="perm-audit-reason"
-            type="text"
-            minLength={3}
-            maxLength={280}
-            placeholder="Describe why tier, seat, or member permissions are changing..."
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className="field"
-          />
-        </div>
-      )}
-
       <div className="panel flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-5">
         <div className="flex items-center gap-2 text-[14px] font-medium text-ink">
-          <Shield className="h-4 w-4 text-brand-text" />
+          <Shield className="h-4 w-4 text-brand-text" aria-hidden="true" />
           <span>Access &amp; Permissions</span>
         </div>
 
@@ -489,14 +561,42 @@ export function PermissionsMatrixPanel({
 
       {subView === 'ladder' && (
         <div className="space-y-3">
-          <p className="px-1 text-[13px] text-muted">
-            Ordered highest to lowest authority. You can edit strictly lower ranks and only grant
-            permissions you personally hold.
-          </p>
+          {actorTier === 'super_admin' && (
+            <article className="panel-glow flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Shield className="h-4 w-4 text-brand-text" aria-hidden="true" />
+                <h4 className="text-[15px] font-medium text-ink">SuperAdmin (Hidden Root)</h4>
+                <Badge className="border-brand-glow/35 bg-brand-soft text-brand-text tabular-nums">
+                  Rank 100
+                </Badge>
+                <Badge className="border-emerald-400/35 bg-emerald-500/20 text-emerald-200">
+                  All 13/13 Active
+                </Badge>
+              </div>
+              <p className="text-[12px] text-muted">
+                Immutable &amp; hidden from all directories and non-root audit logs.
+              </p>
+            </article>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="text-[13px] text-muted">
+              Ordered highest to lowest authority. Click any tier to expand and edit permissions
+              for strictly lower ranks.
+            </p>
+            <Button type="button" size="sm" variant="ghost" onClick={toggleAllTiers}>
+              {allTiersExpanded ? 'Collapse All' : 'Expand All'}
+            </Button>
+          </div>
+
           {sortedTiers.map((policy) => (
             <TierLadderCard
               key={policy.tier}
               policy={policy}
+              expanded={Boolean(expandedTiers[policy.tier])}
+              onToggleExpand={() =>
+                setExpandedTiers((prev) => ({ ...prev, [policy.tier]: !prev[policy.tier] }))
+              }
               actorTier={actorTier}
               actorCapabilities={actorCapabilities}
               requiresReason={requiresReason}
@@ -515,29 +615,52 @@ export function PermissionsMatrixPanel({
 
       {subView === 'seats' && (
         <div className="space-y-3">
-          <div className="panel flex flex-wrap items-center justify-between gap-3 p-4">
-            <div>
-              <h3 className="text-[15px] font-medium text-ink">Official Seat Overrides</h3>
-              <p className="text-[13px] text-muted">
-                Override individual seats (gold dot) without changing their entire tier.
-              </p>
+          <div className="panel space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-[15px] font-medium text-ink">Official Seat Overrides</h3>
+                <p className="text-[13px] text-muted">
+                  Override individual seats (gold dot) without changing their entire tier.
+                </p>
+              </div>
+              <div className="flex w-full items-center gap-2 sm:w-44">
+                <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search official seats"
+                  placeholder="Search seats..."
+                  value={seatSearch}
+                  onChange={(e) => setSeatSearch(e.target.value)}
+                  className="field"
+                />
+              </div>
             </div>
-            <div className="flex w-full items-center gap-2 sm:w-44">
-              <Search className="h-4 w-4 shrink-0 text-muted" />
-              <input
-                type="search"
-                aria-label="Search official seats"
-                placeholder="Search seat code or tier..."
-                value={seatSearch}
-                onChange={(e) => setSeatSearch(e.target.value)}
-                className="field"
-              />
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SEAT_FILTERS.map((opt) => {
+                const active = seatFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSeatFilter(opt.id)}
+                    className={`press min-h-9 cursor-pointer rounded-full border px-3 text-[12px] transition-colors ${
+                      active
+                        ? 'border-brand-glow/35 bg-brand-soft font-semibold text-brand-text'
+                        : 'border-line bg-sunken font-medium text-muted hover:text-ink'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {filteredSeats.length === 0 ? (
             <div className="panel p-6 text-center text-[14px] text-muted">
-              No official seats match your search.
+              No official seats match your filter or search.
             </div>
           ) : (
             filteredSeats.map((seat) => (
@@ -546,6 +669,13 @@ export function PermissionsMatrixPanel({
                 seat={seat}
                 tierPolicy={tierPolicyByTier.get(seat.tier)}
                 lcConfig={overview.lcConfig}
+                expanded={Boolean(expandedSeats[seat.seatCode])}
+                onToggleExpand={() =>
+                  setExpandedSeats((prev) => ({
+                    ...prev,
+                    [seat.seatCode]: !prev[seat.seatCode],
+                  }))
+                }
                 actorTier={actorTier}
                 actorCapabilities={actorCapabilities}
                 requiresReason={requiresReason}
@@ -583,7 +713,8 @@ export function PermissionsMatrixPanel({
             lcConfig={overview.lcConfig}
             requiresReason={requiresReason}
             reason={reason}
-            onReasonChange={setReason}
+            onReasonChange={onReasonChange}
+            initialSearch={memberInitialSearch}
           />
         </Suspense>
       )}

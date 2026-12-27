@@ -14,9 +14,7 @@ import {
   CONFIGURABLE_CAPABILITIES,
   getTierRank,
   MEMBER_ROLE_TIERS,
-  resolveEffectiveCapabilities,
   TIER_LABELS,
-  type CapabilityCategory,
   type ConfigurableCapabilityKey,
   type MemberRoleTier,
   type SeatCapabilities,
@@ -27,7 +25,6 @@ import type {
   AdminMemberAccessView,
   AdminMembersQuery,
   LcConfig,
-  NullableConfigurableCapabilitiesDto,
   TierPolicyView,
   UpdateMemberOverrideInput,
   UpdateMemberRoleInput,
@@ -45,6 +42,12 @@ import {
   updateAdminMemberOverride,
   updateAdminMemberRole,
 } from '../api/admin.queries';
+import {
+  getLockBadgeText,
+  GOVERNANCE_KEYS,
+  GROUPED_CAPABILITIES,
+  wouldResetEscalate,
+} from '../utils/admin-ui.helpers';
 
 type MemberFilterId = 'all' | MemberRoleTier | 'custom';
 
@@ -56,51 +59,9 @@ const FILTER_OPTIONS: ReadonlyArray<{ id: MemberFilterId; label: string }> = [
   { id: 'custom', label: 'Custom Access' },
 ];
 
-const CATEGORY_ORDER: ReadonlyArray<{ key: CapabilityCategory; label: string }> = [
-  { key: 'Governance', label: 'Admin & Governance' },
-  { key: 'Calendar', label: 'Content Calendar' },
-  { key: 'Scoring', label: 'Scoring Engine' },
-];
-
-const GOVERNANCE_KEYS: ReadonlySet<ConfigurableCapabilityKey> = new Set(
-  CONFIGURABLE_CAPABILITIES.filter((c) => c.category === 'Governance').map((c) => c.key),
-);
-
 function hasCustomOverride(member: AdminMemberAccessView): boolean {
   return CONFIGURABLE_CAPABILITIES.some(
     ({ key }) => member.overrides[key] !== null && member.overrides[key] !== undefined,
-  );
-}
-
-function getLockBadgeText(actorTier: SeatTier, targetTier: SeatTier): string {
-  if (actorTier !== 'super_admin' && getTierRank(actorTier) === getTierRank(targetTier)) {
-    return 'Your Rank · Locked';
-  }
-  return 'Higher Authority · Locked';
-}
-
-function wouldResetEscalate(
-  tier: VisibleSeatTier,
-  tierPolicy: TierPolicyView | undefined,
-  overrides: NullableConfigurableCapabilitiesDto,
-  lcConfig: LcConfig,
-  actorCapabilities: SeatCapabilities,
-): boolean {
-  if (actorCapabilities.canSeeSuperAdmin) return false;
-  const current = resolveEffectiveCapabilities({
-    tier,
-    tierPolicy,
-    seatOverride: overrides,
-    lcConfig,
-  });
-  const baseline = resolveEffectiveCapabilities({
-    tier,
-    tierPolicy,
-    seatOverride: null,
-    lcConfig,
-  });
-  return CONFIGURABLE_CAPABILITIES.some(
-    ({ key }) => !current[key] && baseline[key] && !actorCapabilities[key],
   );
 }
 
@@ -112,6 +73,7 @@ interface MemberAccessPanelProps {
   requiresReason: boolean;
   reason: string;
   onReasonChange: (next: string) => void;
+  initialSearch?: string;
 }
 
 export function MemberAccessPanel({
@@ -122,20 +84,29 @@ export function MemberAccessPanel({
   requiresReason,
   reason,
   onReasonChange,
+  initialSearch = '',
 }: MemberAccessPanelProps) {
   const { pushToast } = useToast();
   const { refreshSession } = useSession();
   const queryClient = useQueryClient();
 
   const [filter, setFilter] = useState<MemberFilterId>('all');
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch.trim());
   const [drawerMemberId, setDrawerMemberId] = useState<string | null>(null);
   const [drawerOrigin, setDrawerOrigin] = useState<HTMLElement | null>(null);
   const [pendingGovGrant, setPendingGovGrant] = useState<{
     key: ConfigurableCapabilityKey;
     label: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (initialSearch) {
+      setFilter('all');
+      setSearchInput(initialSearch);
+      setDebouncedSearch(initialSearch.trim());
+    }
+  }, [initialSearch]);
 
   const { containerRef: filterRef, registerItem, pillStyle } = useSlidingPill(filter);
 
@@ -208,21 +179,15 @@ export function MemberAccessPanel({
     onSuccess: () => {
       pushToast('Reset member permissions to role defaults', 'success');
       setPendingGovGrant(null);
+      if (filter === 'custom') {
+        setDrawerMemberId(null);
+      }
       invalidateAfterMemberWrite();
     },
     onError: (err) => {
       pushToast(err instanceof Error ? err.message : 'Could not reset member overrides', 'error');
     },
   });
-
-  const groupedCapabilities = useMemo(
-    () =>
-      CATEGORY_ORDER.map((cat) => ({
-        ...cat,
-        items: CONFIGURABLE_CAPABILITIES.filter((cap) => cap.category === cat.key),
-      })),
-    [],
-  );
 
   const tierPolicyByTier = useMemo(() => {
     const map = new Map<VisibleSeatTier, TierPolicyView>();
@@ -286,11 +251,11 @@ export function MemberAccessPanel({
             </p>
           </div>
           <div className="flex w-full items-center gap-2 sm:w-44">
-            <Search className="h-4 w-4 shrink-0 text-muted" />
+            <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
             <input
               type="search"
               aria-label="Search members by name, email, or org unit"
-              placeholder="Search name, email, unit..."
+              placeholder="Search members..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               className="field"
@@ -578,7 +543,7 @@ export function MemberAccessPanel({
               )}
 
               <div className="space-y-4">
-                {groupedCapabilities.map((group) => (
+                {GROUPED_CAPABILITIES.map((group) => (
                   <div key={group.key} className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="text-[12px] font-medium text-ink-soft">
@@ -618,6 +583,7 @@ export function MemberAccessPanel({
                                 {isOverridden && (
                                   <span
                                     className="h-1.5 w-1.5 rounded-full bg-brand-glow"
+                                    aria-label="Explicit per-member override"
                                     title="Explicit per-member override"
                                   />
                                 )}
@@ -628,6 +594,7 @@ export function MemberAccessPanel({
                             <button
                               type="button"
                               disabled={disabled}
+                              aria-label={`${label} for ${activeMember.fullName}`}
                               aria-pressed={effective}
                               title={tooltip}
                               onClick={() =>
@@ -641,7 +608,9 @@ export function MemberAccessPanel({
                                     : 'cursor-pointer border-line bg-elevated text-muted hover:border-line-strong hover:text-ink'
                               }`}
                             >
-                              {(!canManage || escalationLocked) && <Lock className="h-3 w-3" />}
+                              {(!canManage || escalationLocked) && (
+                                <Lock className="h-3 w-3" aria-hidden="true" />
+                              )}
                               <span>{effective ? 'Allowed' : 'Blocked'}</span>
                             </button>
                           </div>

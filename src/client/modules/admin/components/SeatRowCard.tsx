@@ -10,6 +10,7 @@ interface SeatRowCardProps {
   seat: OfficeSeatView;
   availableUnits: OrgUnit[];
   requiresReason: boolean;
+  sharedReason?: string;
   isBusy: boolean;
   canManageThisSeat: boolean;
   lockLabel?: string;
@@ -33,6 +34,7 @@ export function SeatRowCard({
   seat,
   availableUnits,
   requiresReason,
+  sharedReason = '',
   isBusy,
   canManageThisSeat,
   lockLabel = 'Higher Authority · Locked',
@@ -73,20 +75,20 @@ export function SeatRowCard({
     event.preventDefault();
     if (!canManageThisSeat || !anyDirty) return;
 
-    const trimmedReason = reason.trim() || undefined;
+    const effectiveReason = reason.trim() || sharedReason.trim() || undefined;
     if (seatDirty) {
       await onSaveSeat(seat.seatCode, {
         ...(email.trim().toLowerCase() !== seat.assignedEmail
           ? { assignedEmail: email.trim().toLowerCase() }
           : {}),
         ...(isActive !== seat.isActive ? { isActive } : {}),
-        ...(trimmedReason ? { reason: trimmedReason } : {}),
+        ...(effectiveReason ? { reason: effectiveReason } : {}),
       });
     }
     if (scopeDirty && selectedUnits.length > 0) {
       await onSaveScope(seat.seatCode, {
         allowedOrgUnits: selectedUnits,
-        ...(trimmedReason ? { reason: trimmedReason } : {}),
+        ...(effectiveReason ? { reason: effectiveReason } : {}),
       });
     }
     setReason('');
@@ -108,7 +110,7 @@ export function SeatRowCard({
             )}
             {!canManageThisSeat && (
               <Badge className="border-amber-400/35 bg-amber-500/15 text-amber-200">
-                <Lock className="mr-1 h-3 w-3" />
+                <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
                 {lockLabel}
               </Badge>
             )}
@@ -175,7 +177,7 @@ export function SeatRowCard({
           onChange={(e) => setEmail(e.target.value)}
           className="field flex-1 disabled:cursor-not-allowed disabled:opacity-45"
         />
-        {requiresReason && canManageThisSeat && (
+        {requiresReason && canManageThisSeat && sharedReason.trim().length < 3 && (
           <input
             type="text"
             required={anyDirty}
@@ -190,7 +192,13 @@ export function SeatRowCard({
         <Button
           type="submit"
           size="sm"
-          disabled={!canManageThisSeat || !anyDirty || selectedUnits.length === 0 || isBusy}
+          disabled={
+            !canManageThisSeat ||
+            !anyDirty ||
+            selectedUnits.length === 0 ||
+            isBusy ||
+            (requiresReason && (reason.trim() || sharedReason.trim()).length < 3)
+          }
         >
           Save Seat
         </Button>
