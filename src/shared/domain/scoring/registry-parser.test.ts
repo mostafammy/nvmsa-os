@@ -3,11 +3,16 @@ import { resolveCanonicalOrgUnitId } from '../../constants/scoring';
 import { parseRegistryImportText } from './registry-parser';
 
 describe('Registry Parser & Org-Unit Alias Resolution', () => {
-  it('resolves sheet shorthand org-unit aliases to canonical D1 org_unit IDs', () => {
-    expect(resolveCanonicalOrgUnitId('CBSD')).toBe('CBSDD');
-    expect(resolveCanonicalOrgUnitId('PNSD')).toBe('PNSDD');
-    expect(resolveCanonicalOrgUnitId('PSD')).toBe('PSDD');
-    expect(resolveCanonicalOrgUnitId('RSD')).toBe('RSDD');
+  it('resolves sheet shorthand and legacy director-code aliases to canonical D1 org_unit IDs', () => {
+    expect(resolveCanonicalOrgUnitId('CBSD')).toBe('CBSD');
+    expect(resolveCanonicalOrgUnitId('CBSDD')).toBe('CBSD');
+    expect(resolveCanonicalOrgUnitId('CBDD')).toBe('CBSD');
+    expect(resolveCanonicalOrgUnitId('PNSD')).toBe('PNSD');
+    expect(resolveCanonicalOrgUnitId('PNSDD')).toBe('PNSD');
+    expect(resolveCanonicalOrgUnitId('PSD')).toBe('PSD');
+    expect(resolveCanonicalOrgUnitId('PSDD')).toBe('PSD');
+    expect(resolveCanonicalOrgUnitId('RSD')).toBe('RSD');
+    expect(resolveCanonicalOrgUnitId('RSDD')).toBe('RSD');
     expect(resolveCanonicalOrgUnitId('SCOPE/SCORE')).toBe('SCOPE');
     expect(resolveCanonicalOrgUnitId('scome')).toBe('SCOME');
   });
@@ -41,14 +46,14 @@ describe('Registry Parser & Org-Unit Alias Resolution', () => {
         id: 'NVMSA-2627-903',
         fullName: 'عضو تجريبي',
         email: 'arabic@example.org',
-        orgUnitId: 'CBSDD',
+        orgUnitId: 'CBSD',
         membershipStatus: 'ACTIVE',
       },
       {
         id: 'NVMSA-2627-904',
         fullName: 'Sample RSD',
         email: 'rsd@example.org',
-        orgUnitId: 'RSDD',
+        orgUnitId: 'RSD',
         membershipStatus: 'ACTIVE',
       },
     ]);
@@ -66,14 +71,14 @@ describe('Registry Parser & Org-Unit Alias Resolution', () => {
         id: 'NVMSA-2627-910',
         fullName: 'Last, First',
         email: 'user@example.org',
-        orgUnitId: 'PNSDD',
+        orgUnitId: 'PNSD',
         membershipStatus: 'ACTIVE',
       },
       {
         id: 'NVMSA-2627-911',
         fullName: 'Alumni User',
         email: 'alum@example.org',
-        orgUnitId: 'PSDD',
+        orgUnitId: 'PSD',
         membershipStatus: 'ALUMNI',
       },
     ]);

@@ -154,7 +154,7 @@ export function createReadToolDefinitions(deps: {
     category: 'members',
     label: 'Searched member directory',
     description:
-      'Find active NVMSA members by English, Arabic, or Franco-Arabic name, ID, or org unit. For multiple members (e.g., an event attendance list), ALWAYS pass `queries: [{ query, orgUnitId? }, ...]` in ONE batch call. Handles short aliases (RSD→RSDD, CBSD→CBSDD) and Arabic↔Latin transliteration automatically. Never auto-assign partial/ambiguous matches.',
+      'Find active NVMSA members by English, Arabic, or Franco-Arabic name, ID, or org unit. For multiple members (e.g., an event attendance list), ALWAYS pass `queries: [{ query, orgUnitId? }, ...]` in ONE batch call. Handles legacy director-code aliases (RSDD→RSD, CBSDD→CBSD) and Arabic↔Latin transliteration automatically. Never auto-assign partial/ambiguous matches.',
     statusMessage: 'Searching members…',
     inputSchema: SearchMembersToolInputSchema,
     summarize(input, result) {

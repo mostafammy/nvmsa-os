@@ -8,6 +8,7 @@ const scoringSeed = readFileSync(join(process.cwd(), 'drizzle', '0004_seed_scori
 const assistantSchema = readFileSync(join(process.cwd(), 'drizzle', '0005_scoring_audit_and_assistant.sql'), 'utf8');
 const memberAliasesSchema = readFileSync(join(process.cwd(), 'drizzle', '0006_member_search_aliases.sql'), 'utf8');
 const committeeColorsMigration = readFileSync(join(process.cwd(), 'drizzle', '0007_official_committee_colors.sql'), 'utf8');
+const renameDivisionsMigration = readFileSync(join(process.cwd(), 'drizzle', '0008_rename_support_division_units.sql'), 'utf8');
 
 const EXPECTED_UNITS = [
   'SCOPH',
@@ -16,10 +17,10 @@ const EXPECTED_UNITS = [
   'SCORA',
   'SCOPE',
   'SCORE',
-  'CBSDD',
-  'PSDD',
-  'PNSDD',
-  'RSDD',
+  'CBSD',
+  'PSD',
+  'PNSD',
+  'RSD',
   'EB',
 ];
 
@@ -122,6 +123,19 @@ for (const [unit, token] of [
 ]) {
   if (!committeeColorsMigration.includes(`accent_token = '${token}'`) || !committeeColorsMigration.includes(`WHERE id = '${unit}'`)) {
     errors.push(`Missing official IFMSA color mapping in 0007_official_committee_colors.sql: ${unit} -> ${token}`);
+  }
+}
+
+for (const marker of [
+  'INTO org_units',
+  'INTO seat_allowed_units',
+  'UPDATE post_slots',
+  'UPDATE scoring_members',
+  'UPDATE scoring_events',
+  "DELETE FROM org_units WHERE id IN ('CBSDD', 'PSDD', 'PNSDD', 'RSDD')",
+]) {
+  if (!renameDivisionsMigration.includes(marker)) {
+    errors.push(`Missing division rename step in 0008_rename_support_division_units.sql: ${marker}`);
   }
 }
 

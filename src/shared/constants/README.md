@@ -7,7 +7,7 @@ Shared domain constants and lookup helpers for NVMSA organizational entities (st
 - `[committees.ts:STANDING_COMMITTEES]` — `readonly` (`as const`) list of 6 standing committee objects (`SCOPH`, `SCORA`, `SCORP`, `SCOME`, `SCOPE`, `SCORE`) with `code`, `name`, `color`, and `badgeClass`.
 - `[committees.ts:StandingCommitteeCode]` — Union type of standing committee `code` values.
 - `[committees.ts:STANDING_COMMITTEE_CODES]` — Non-empty tuple `[StandingCommitteeCode, ...StandingCommitteeCode[]]` of standing committee codes.
-- `[divisions.ts:SUPPORT_DIVISIONS]` — `readonly` (`as const`) list of 5 support division objects (`PNSDD`, `PSDD`, `CBDD`, `FSDD`, `EB`) with `code`, `name`, `color`, and `badgeClass`.
+- `[divisions.ts:SUPPORT_DIVISIONS]` — `readonly` (`as const`) list of 5 support division objects (`CBSD`, `PSD`, `PNSD`, `RSD`, `EB`) with `code`, `name`, `color`, and `badgeClass`.
 - `[divisions.ts:SupportDivisionCode]` — Union type of support division `code` values.
 - `[divisions.ts:SUPPORT_DIVISION_CODES]` — Non-empty tuple `[SupportDivisionCode, ...SupportDivisionCode[]]` of support division codes.
 - `[roles.ts:USER_ROLES]` — `readonly` (`as const`) role tuple `['officer', 'eb', 'admin']`.

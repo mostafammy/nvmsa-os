@@ -54,7 +54,7 @@ const AI_EXTRACTION_SYSTEM_PROMPT = [
   '2. Never invent missing emails, IDs, or committees — omit fields that are not explicitly stated.',
   '3. Put alternate spellings, Arabic/English counterparts, or nicknames into searchAliases.',
   '4. Keep rawSnippet short (<= 240 chars) quoting the relevant line for each person.',
-  '5. Canonical committee codes include SCORA, SCOPE, SCORE, SCOPH, SCOME, SCORP, CBSDD, PNSDD, PSDD, RSDD.',
+  '5. Canonical committee codes include SCORA, SCOPE, SCORE, SCOPH, SCOME, SCORP, CBSD, PNSD, PSD, RSD, EB.',
 ].join('\n');
 
 class GeminiUnstructuredTextClient implements IUnstructuredTextLlmClient {

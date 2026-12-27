@@ -658,7 +658,7 @@ describe('Nour Assistant Security, Redaction & Proposal Lifecycle', () => {
     for (const code of ['SCOME', 'SCOPH', 'SCORP', 'SCORA', 'SCOPE', 'SCORE']) {
       expect(prompt).toContain(code);
     }
-    for (const code of ['CBSDD', 'PSDD', 'PNSDD', 'RSDD']) {
+    for (const code of ['CBSD', 'PSD', 'PNSD', 'RSD']) {
       expect(prompt).toContain(code);
     }
   });
@@ -759,7 +759,7 @@ describe('Nour Assistant Security, Redaction & Proposal Lifecycle', () => {
     expect(prompt).toContain('direct the user to the Governance screen');
     expect(prompt).toContain("International Federation of Medical Students' Associations – Egypt");
     expect(prompt).toContain('`SCOME`:');
-    expect(prompt).toContain('`CBSDD`:');
+    expect(prompt).toContain('`CBSD`:');
     expect(prompt).toContain('`REPRESENTATION`:');
     expect(prompt).toContain('`DISCIPLINE`: Discipline & Accountability (restricted visibility)');
     expect(prompt).toContain('`BEHAVIORS`: Behaviors & Team Values (restricted visibility)');

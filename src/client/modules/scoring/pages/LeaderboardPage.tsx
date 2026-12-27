@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Award, Check, Copy, LogIn, Trophy } from 'lucide-react';
+import { Award, Check, Copy, Download, LogIn, Trophy } from 'lucide-react';
 import { LazyMotion, MotionConfig } from 'motion/react';
 import type { LeaderboardEntryView } from '@shared/types';
 import { useToast } from '../../../app/providers';
@@ -10,6 +10,10 @@ import { Button } from '../../../ui/Button';
 import { fetchLeaderboard, scoringKeys } from '../api/scoring.queries';
 import { LeaderboardTable } from '../components/LeaderboardTable';
 import { MemberProfileModal } from '../components/MemberProfileModal';
+
+const LazyScoringExportModal = lazy(() =>
+  import('../components/ScoringExportModal').then((m) => ({ default: m.ScoringExportModal })),
+);
 
 const loadDomAnimation = () =>
   import('../../../core/motion/domAnimation').then((mod) => mod.default);
@@ -22,6 +26,11 @@ export function LeaderboardPage() {
   const [selectedMember, setSelectedMember] = useState<LeaderboardEntryView | null>(null);
   const [selectedOrigin, setSelectedOrigin] = useState<HTMLElement | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [hasExportOpened, setHasExportOpened] = useState(false);
+  const [exportOrigin, setExportOrigin] = useState<HTMLElement | null>(null);
+
+  const canExport = Boolean(user?.capabilities.canManageScoringRegistry);
 
   const userId = user?.id ?? 'anon';
   const unitFilter = (searchParams.get('unit') ?? '').trim().toUpperCase();
@@ -75,6 +84,20 @@ export function LeaderboardPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {canExport && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={(e) => {
+                    setExportOrigin(e.currentTarget);
+                    setHasExportOpened(true);
+                    setExportOpen(true);
+                  }}
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Export</span>
+                </Button>
+              )}
               <Button variant="secondary" size="sm" onClick={() => void handleCopyLink()}>
                 {copied ? <Check className="h-4 w-4 text-brand-text" /> : <Copy className="h-4 w-4" />}
                 <span>{copied ? 'Copied' : 'Copy Link'}</span>
@@ -153,6 +176,18 @@ export function LeaderboardPage() {
           currentMemberId={user?.memberId ?? null}
           period={periodParam}
         />
+
+        {canExport && (exportOpen || hasExportOpened) && (
+          <Suspense fallback={null}>
+            <LazyScoringExportModal
+              open={exportOpen}
+              onClose={() => setExportOpen(false)}
+              originElement={exportOrigin}
+              defaultPeriod={periodParam ?? leaderboardQuery.data?.period}
+              defaultOrgUnitId={unitFilter || undefined}
+            />
+          </Suspense>
+        )}
       </MotionConfig>
     </LazyMotion>
   );

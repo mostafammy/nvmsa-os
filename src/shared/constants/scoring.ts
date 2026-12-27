@@ -105,12 +105,13 @@ export const SYSTEM_RULE_CODES = {
 } as const;
 
 export const ORG_UNIT_ALIASES: Record<string, string> = {
-  CBSD: 'CBSDD',
-  CB: 'CBSDD',
-  PNSD: 'PNSDD',
-  PUBS: 'PNSDD',
-  PSD: 'PSDD',
-  RSD: 'RSDD',
+  CBSDD: 'CBSD',
+  CBDD: 'CBSD',
+  CB: 'CBSD',
+  PNSDD: 'PNSD',
+  PUBS: 'PNSD',
+  PSDD: 'PSD',
+  RSDD: 'RSD',
   'SCOPE/SCORE': 'SCOPE',
   'SCORE/SCOPE': 'SCOPE',
 };

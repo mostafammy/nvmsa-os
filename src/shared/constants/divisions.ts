@@ -3,28 +3,28 @@ import { ACCENT_PALETTE } from './palette';
 
 export const SUPPORT_DIVISIONS: readonly CanonicalUnitMetadata[] = [
   {
-    code: 'CBSDD',
+    code: 'CBSD',
     name: 'Capacity Building Support Division',
     kind: 'DIVISION',
     accentToken: 'amber',
     badgeClass: ACCENT_PALETTE.amber.badgeClass,
   },
   {
-    code: 'PSDD',
+    code: 'PSD',
     name: 'Project Support Division',
     kind: 'DIVISION',
     accentToken: 'violet',
     badgeClass: ACCENT_PALETTE.violet.badgeClass,
   },
   {
-    code: 'PNSDD',
+    code: 'PNSD',
     name: 'Publication & New Technology Support Division',
     kind: 'DIVISION',
     accentToken: 'teal',
     badgeClass: ACCENT_PALETTE.teal.badgeClass,
   },
   {
-    code: 'RSDD',
+    code: 'RSD',
     name: 'Research Support Division',
     kind: 'DIVISION',
     accentToken: 'emerald',

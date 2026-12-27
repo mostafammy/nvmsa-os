@@ -371,7 +371,7 @@ describe('MemberIngestionService', () => {
     const created = await repo.findMemberById('NVMSA-2627-011');
     expect(created).not.toBeNull();
     expect(created!.email).toBe('laila.sherif@nvmsa.org');
-    expect(created!.orgUnitId).toBe('CBSDD');
+    expect(created!.orgUnitId).toBe('CBSD');
 
     const updated = await repo.findMemberById('NVMSA-2627-010');
     expect(updated!.orgUnitId).toBe('SCORP');

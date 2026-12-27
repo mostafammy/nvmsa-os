@@ -65,8 +65,8 @@ const pnsddSeatUser: SeatSessionUser = {
   seatCode: 'PNSDD',
   seatTitle: 'Publication & New Technology Support Division Director',
   tier: 'officer_sd_ops',
-  allowedOrgUnits: ['PNSDD'],
-  defaultOrgUnitId: 'PNSDD',
+  allowedOrgUnits: ['PNSD'],
+  defaultOrgUnitId: 'PNSD',
   capabilities: getCapabilitiesForTier('officer_sd_ops'),
 };
 
@@ -336,7 +336,7 @@ describe('CalendarService v1.0', () => {
     const overridden = await service.overrideSlot(
       {
         postDate: '2026-12-03',
-        orgUnitId: 'PNSDD',
+        orgUnitId: 'PNSD',
         contentType: 'STORY_CAMPAIGN',
         title: 'Emergency Assembly Campaign',
         reason: 'Urgent board announcement takes priority',
@@ -345,7 +345,7 @@ describe('CalendarService v1.0', () => {
       pnsddSeatUser,
     );
     if ('replayed' in overridden) throw new Error('Unexpected replay');
-    expect(overridden.slot.orgUnitId).toBe('PNSDD');
+    expect(overridden.slot.orgUnitId).toBe('PNSD');
     expect(overridden.displacedSlot?.status).toBe('PENDING_RELOCATION');
     expect(overridden.displacedSlot?.postDate).toBeNull();
   });
@@ -409,7 +409,7 @@ describe('CalendarService v1.0', () => {
       service.overrideSlot(
         {
           postDate: '2026-11-28',
-          orgUnitId: 'PNSDD',
+          orgUnitId: 'PNSD',
           contentType: 'POST',
           title: 'Frozen Override Attempt',
           reason: 'Testing freeze enforcement',
@@ -474,7 +474,7 @@ describe('CalendarService v1.0', () => {
     const pnsddFar = await service.bookSlot(
       {
         postDate: '2026-12-15',
-        orgUnitId: 'PNSDD',
+        orgUnitId: 'PNSD',
         contentType: 'POST',
         title: 'PNSDD Far Post',
       },

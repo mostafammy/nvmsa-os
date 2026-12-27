@@ -7,6 +7,7 @@ export * from './scoring';
 import { STANDING_COMMITTEES, type CanonicalUnitMetadata } from './committees';
 import { SUPPORT_DIVISIONS } from './divisions';
 import { ACCENT_PALETTE } from './palette';
+import { resolveCanonicalOrgUnitId } from './scoring';
 
 /**
  * Fallback/seed catalog matching the 11 canonical org_units in D1.
@@ -27,7 +28,7 @@ export const CANONICAL_ORG_UNIT_MAP: Record<string, CanonicalUnitMetadata> = Obj
 );
 
 export function getOrgUnitBadgeClass(orgUnitId: string | undefined | null): string {
-  const key = orgUnitId?.trim().toUpperCase();
+  const key = orgUnitId?.trim() ? resolveCanonicalOrgUnitId(orgUnitId) : undefined;
   const unit = key ? CANONICAL_ORG_UNIT_MAP[key] : undefined;
   return unit?.badgeClass ?? ACCENT_PALETTE.slate.badgeClass;
 }
