@@ -9,6 +9,8 @@ const TARGET_FILTERS: Array<{ value: '' | GovernanceAuditTargetType; label: stri
   { value: 'SEAT_OVERRIDE', label: 'Seat Overrides' },
   { value: 'SEAT_SCOPE', label: 'Seat Scopes' },
   { value: 'SEAT', label: 'Seat Handovers' },
+  { value: 'MEMBER_ROLE', label: 'Member Roles' },
+  { value: 'MEMBER_OVERRIDE', label: 'Member Overrides' },
   { value: 'ORG_UNIT', label: 'Org Units' },
 ];
 
@@ -34,7 +36,7 @@ export function GovernanceAuditPanel({
           aria-label="Filter governance audit logs"
           value={targetFilter}
           onChange={(e) => onTargetFilterChange(e.target.value as '' | GovernanceAuditTargetType)}
-          className="field sm:w-52"
+          className="field sm:w-44"
         >
           {TARGET_FILTERS.map((opt) => (
             <option key={opt.label} value={opt.value}>
