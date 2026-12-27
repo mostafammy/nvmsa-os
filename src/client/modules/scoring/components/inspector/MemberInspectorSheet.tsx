@@ -1,9 +1,16 @@
-import { type JSX, useEffect, useMemo, useState } from 'react';
+import { type JSX, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { History, Sparkles } from 'lucide-react';
 import { LazyMotion, MotionConfig } from 'motion/react';
-import type { ScoringMemberView } from '@shared/types';
+import type { ScoringAggregationMode } from '@shared/constants';
+import type {
+  MemberScorecardResponse,
+  PillarTotalsView,
+  PublicMemberProfileResponse,
+  ScoringMemberView,
+  ScoringRuleView,
+} from '@shared/types';
 import { useSession } from '../../../../core/auth/useSession';
 import { useSlidingPill } from '../../../../core/motion/useSlidingPill';
 import { BottomSheet } from '../../../../ui/BottomSheet';
@@ -17,6 +24,7 @@ import {
 } from '../../api/scoring.queries';
 import type { OpenMemberInspectorOptions } from '../../context/member-inspector.state';
 import {
+  type MemberInspectorPolicy,
   type MemberInspectorTabId,
   resolveEffectiveInspectorTab,
   resolveMemberInspectorPolicy,
@@ -34,27 +42,75 @@ const TAB_LABELS: Record<MemberInspectorTabId, string> = {
   edit: 'Edit Profile',
 };
 
+let nextRequestSeq = 0;
+const requestKeys = new WeakMap<OpenMemberInspectorOptions, number>();
+
+function getRequestKey(request: OpenMemberInspectorOptions): number {
+  let key = requestKeys.get(request);
+  if (key === undefined) {
+    key = ++nextRequestSeq;
+    requestKeys.set(request, key);
+  }
+  return key;
+}
+
 export interface MemberInspectorSheetProps {
   open: boolean;
   request: OpenMemberInspectorOptions;
   onClose: () => void;
 }
 
+interface MemberInspectorBodyProps {
+  open: boolean;
+  request: OpenMemberInspectorOptions;
+  userId: string;
+  memberId: string;
+  fullName: string;
+  orgUnitId: string;
+  policy: MemberInspectorPolicy;
+  fullCard?: MemberScorecardResponse;
+  publicCard?: PublicMemberProfileResponse;
+  activeTotalX100: number;
+  approvedEntryCount: number;
+  aggregationMode?: ScoringAggregationMode;
+  fallbackTotals: Pick<PillarTotalsView, 'repPointsX100' | 'mgrPointsX100' | 'corePointsX100'>;
+  isLoadingOverview: boolean;
+  isErrorOverview: boolean;
+  errorOverview?: unknown;
+  rules: readonly ScoringRuleView[];
+  isLoadingRules: boolean;
+  isLoadingFullMember: boolean;
+  onClose: () => void;
+}
+
 /**
- * Unified, policy-aware bottom sheet for inspecting, adjusting, and editing any NVMSA member.
+ * Inner sheet body mounted inside BottomSheet portal and keyed per request
+ * so tab state, overrides, and useSlidingPill measurements always start fresh.
  */
-export function MemberInspectorSheet({
+function MemberInspectorBody({
   open,
   request,
+  userId,
+  memberId,
+  fullName,
+  orgUnitId,
+  policy,
+  fullCard,
+  publicCard,
+  activeTotalX100,
+  approvedEntryCount,
+  aggregationMode,
+  fallbackTotals,
+  isLoadingOverview,
+  isErrorOverview,
+  errorOverview,
+  rules,
+  isLoadingRules,
+  isLoadingFullMember,
   onClose,
-}: MemberInspectorSheetProps): JSX.Element {
-  const { user } = useSession();
+}: MemberInspectorBodyProps): JSX.Element {
   const navigate = useNavigate();
   const { attachMemberToNour } = useNourController();
-
-  const userId = user?.id ?? 'anon';
-  const memberId = request.memberId;
-  const requestedPeriod = request.period;
 
   const [requestedTab, setRequestedTab] = useState<MemberInspectorTabId>(
     request.initialTab ?? 'overview',
@@ -62,41 +118,8 @@ export function MemberInspectorSheet({
   const [savedMemberOverride, setSavedMemberOverride] =
     useState<ScoringMemberView | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setRequestedTab(request.initialTab ?? 'overview');
-      setSavedMemberOverride(null);
-    }
-  }, [open, request]);
-
-  const policy = useMemo(
-    () => resolveMemberInspectorPolicy(user, memberId),
-    [user, memberId],
-  );
   const activeTab = resolveEffectiveInspectorTab(policy, requestedTab);
   const { containerRef: tabsRef, registerItem, pillStyle } = useSlidingPill(activeTab);
-
-  const fullQuery = useQuery({
-    queryKey: scoringKeys.memberScorecard(userId, memberId, requestedPeriod),
-    queryFn: () => fetchMemberScorecard(memberId, requestedPeriod),
-    enabled: open && Boolean(memberId) && policy.canViewFull,
-  });
-
-  const publicQuery = useQuery({
-    queryKey: scoringKeys.publicProfile(userId, memberId, requestedPeriod),
-    queryFn: () => fetchPublicMemberProfile(memberId, requestedPeriod),
-    enabled: open && Boolean(memberId) && !policy.canViewFull,
-  });
-
-  const rulesQuery = useQuery({
-    queryKey: scoringKeys.rules(userId),
-    queryFn: fetchScoringRules,
-    enabled: open && policy.canLogDirectScore,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const fullCard = policy.canViewFull ? fullQuery.data : undefined;
-  const publicCard = !policy.canViewFull ? publicQuery.data : undefined;
 
   const needsRegistryLookup =
     open &&
@@ -127,7 +150,189 @@ export function MemberInspectorSheet({
     request.memberSeed,
   ]);
 
+  const handleAskNour = () => {
+    onClose();
+    attachMemberToNour({ memberId, fullName, orgUnitId });
+  };
+
+  const handleOpenAuditLog = () => {
+    onClose();
+    navigate(`/scoring?tab=history&memberId=${encodeURIComponent(memberId)}`);
+  };
+
+  return (
+    <LazyMotion features={loadDomAnimation} strict>
+      <MotionConfig reducedMotion="user">
+        <div className="space-y-4">
+          {(policy.canUseNour || policy.canViewAudit) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {policy.canUseNour && (
+                <button
+                  type="button"
+                  onClick={handleAskNour}
+                  className="press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-brand-glow/30 bg-brand-soft px-3 text-[12px] font-medium text-brand-text transition-colors hover:bg-white/[0.08]"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Ask Nour</span>
+                </button>
+              )}
+              {policy.canViewAudit && (
+                <button
+                  type="button"
+                  onClick={handleOpenAuditLog}
+                  className="press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-elevated px-3 text-[12px] font-medium text-ink-soft transition-colors hover:bg-white/[0.08] hover:text-ink"
+                >
+                  <History className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Audit Log</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {policy.availableTabs.length > 1 && (
+            <div
+              ref={tabsRef}
+              role="tablist"
+              aria-label="Member inspector sections"
+              className="no-scrollbar relative flex w-full items-center gap-1.5 overflow-x-auto rounded-full border border-line bg-surface/85 p-1"
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  ...pillStyle,
+                  boxShadow: '0 0 16px -6px rgb(229 162 36 / 0.65)',
+                }}
+              />
+              {policy.availableTabs.map((tabId) => {
+                const active = activeTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    ref={registerItem(tabId)}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setRequestedTab(tabId)}
+                    className={`press relative z-10 min-h-9 cursor-pointer whitespace-nowrap rounded-full px-4 text-[13px] transition-colors ${
+                      active
+                        ? 'font-semibold text-brand-ink'
+                        : 'font-medium text-ink-soft hover:bg-white/[0.08] hover:text-ink'
+                    }`}
+                  >
+                    {TAB_LABELS[tabId]}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {activeTab === 'overview' && (
+            <MemberOverviewTab
+              memberId={memberId}
+              orgUnitId={orgUnitId}
+              policy={policy}
+              fullCard={fullCard}
+              publicCard={publicCard}
+              activeTotalX100={activeTotalX100}
+              approvedEntryCount={approvedEntryCount}
+              aggregationMode={aggregationMode}
+              fallbackTotals={fallbackTotals}
+              isLoading={isLoadingOverview}
+              isError={isErrorOverview}
+              error={errorOverview}
+            />
+          )}
+
+          {activeTab === 'adjust' && policy.canLogDirectScore && (
+            <MemberAdjustScoreTab
+              key={memberId}
+              memberId={memberId}
+              fullName={fullName}
+              orgUnitId={orgUnitId}
+              policy={policy}
+              rules={rules}
+              isLoadingRules={isLoadingRules}
+            />
+          )}
+
+          {activeTab === 'edit' && policy.canEditProfile && (
+            editableMember ? (
+              <MemberProfileForm
+                key={editableMember.id}
+                member={editableMember}
+                idPrefix="inspector-edit"
+                onSaved={(updated) => {
+                  setSavedMemberOverride(updated);
+                  setRequestedTab('overview');
+                }}
+                onCancel={() => setRequestedTab('overview')}
+              />
+            ) : registryQuery.isLoading || isLoadingFullMember ? (
+              <div className="space-y-2">
+                <div className="skeleton h-12 w-full" />
+                <div className="skeleton h-12 w-full" />
+              </div>
+            ) : registryQuery.isError ? (
+              <p className="rounded-xl border border-line bg-elevated p-3.5 text-[13px] text-red-300">
+                {registryQuery.error instanceof Error
+                  ? registryQuery.error.message
+                  : 'Could not load member registry record.'}
+              </p>
+            ) : (
+              <p className="rounded-xl border border-line p-4 text-center text-[13px] text-muted">
+                Member profile is unavailable in the scoring registry.
+              </p>
+            )
+          )}
+        </div>
+      </MotionConfig>
+    </LazyMotion>
+  );
+}
+
+/**
+ * Unified, policy-aware bottom sheet for inspecting, adjusting, and editing any NVMSA member.
+ */
+export function MemberInspectorSheet({
+  open,
+  request,
+  onClose,
+}: MemberInspectorSheetProps): JSX.Element {
+  const { user } = useSession();
+
+  const userId = user?.id ?? 'anon';
+  const memberId = request.memberId;
+  const requestedPeriod = request.period;
+  const requestKey = getRequestKey(request);
+
+  const policy = useMemo(
+    () => resolveMemberInspectorPolicy(user, memberId),
+    [user, memberId],
+  );
+
+  const fullQuery = useQuery({
+    queryKey: scoringKeys.memberScorecard(userId, memberId, requestedPeriod),
+    queryFn: () => fetchMemberScorecard(memberId, requestedPeriod),
+    enabled: open && Boolean(memberId) && policy.canViewFull,
+  });
+
+  const publicQuery = useQuery({
+    queryKey: scoringKeys.publicProfile(userId, memberId, requestedPeriod),
+    queryFn: () => fetchPublicMemberProfile(memberId, requestedPeriod),
+    enabled: open && Boolean(memberId) && !policy.canViewFull,
+  });
+
+  const rulesQuery = useQuery({
+    queryKey: scoringKeys.rules(userId),
+    queryFn: fetchScoringRules,
+    enabled: open && policy.canLogDirectScore,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const fullCard = policy.canViewFull ? fullQuery.data : undefined;
+  const publicCard = !policy.canViewFull ? publicQuery.data : undefined;
   const activeQuery = policy.canViewFull ? fullQuery : publicQuery;
+
   const period = fullCard?.period ?? publicCard?.period ?? requestedPeriod;
   const aggregationMode = fullCard?.aggregationMode ?? publicCard?.aggregationMode;
   const eligibleCount = fullCard?.eligibleCount ?? publicCard?.eligibleCount;
@@ -146,13 +351,13 @@ export function MemberInspectorSheet({
   const fullName =
     fullCard?.member?.fullName ??
     publicCard?.member?.fullName ??
-    editableMember?.fullName ??
+    request.memberSeed?.fullName ??
     request.seed?.fullName ??
     'Member Profile';
   const orgUnitId =
     fullCard?.member?.orgUnitId ??
     publicCard?.member?.orgUnitId ??
-    editableMember?.orgUnitId ??
+    request.memberSeed?.orgUnitId ??
     request.seed?.orgUnitId ??
     '';
 
@@ -172,16 +377,6 @@ export function MemberInspectorSheet({
       : null,
   ].filter(Boolean);
 
-  const handleAskNour = () => {
-    onClose();
-    attachMemberToNour({ memberId, fullName, orgUnitId });
-  };
-
-  const handleOpenAuditLog = () => {
-    onClose();
-    navigate(`/scoring?tab=history&memberId=${encodeURIComponent(memberId)}`);
-  };
-
   return (
     <BottomSheet
       open={open}
@@ -190,132 +385,29 @@ export function MemberInspectorSheet({
       title={fullName}
       subtitle={subtitleParts.join(' · ') || undefined}
     >
-      <LazyMotion features={loadDomAnimation} strict>
-        <MotionConfig reducedMotion="user">
-          <div className="space-y-4">
-            {(policy.canUseNour || policy.canViewAudit) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {policy.canUseNour && (
-                  <button
-                    type="button"
-                    onClick={handleAskNour}
-                    className="press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-brand-glow/30 bg-brand-soft px-3 text-[12px] font-medium text-brand-text transition-colors hover:bg-white/[0.08]"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Ask Nour</span>
-                  </button>
-                )}
-                {policy.canViewAudit && (
-                  <button
-                    type="button"
-                    onClick={handleOpenAuditLog}
-                    className="press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-elevated px-3 text-[12px] font-medium text-ink-soft transition-colors hover:bg-white/[0.08] hover:text-ink"
-                  >
-                    <History className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Audit Log</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {policy.availableTabs.length > 1 && (
-              <div
-                ref={tabsRef}
-                role="tablist"
-                aria-label="Member inspector sections"
-                className="no-scrollbar relative flex w-full items-center gap-1.5 overflow-x-auto rounded-full border border-line bg-surface/85 p-1"
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    ...pillStyle,
-                    boxShadow: '0 0 16px -6px rgb(229 162 36 / 0.65)',
-                  }}
-                />
-                {policy.availableTabs.map((tabId) => {
-                  const active = activeTab === tabId;
-                  return (
-                    <button
-                      key={tabId}
-                      ref={registerItem(tabId)}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setRequestedTab(tabId)}
-                      className={`press relative z-10 min-h-9 cursor-pointer whitespace-nowrap rounded-full px-4 text-[13px] transition-colors ${
-                        active
-                          ? 'font-semibold text-brand-ink'
-                          : 'font-medium text-ink-soft hover:bg-white/[0.08] hover:text-ink'
-                      }`}
-                    >
-                      {TAB_LABELS[tabId]}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {activeTab === 'overview' && (
-              <MemberOverviewTab
-                memberId={memberId}
-                orgUnitId={orgUnitId}
-                policy={policy}
-                fullCard={fullCard}
-                publicCard={publicCard}
-                activeTotalX100={activeTotalX100}
-                approvedEntryCount={approvedEntryCount}
-                aggregationMode={aggregationMode}
-                fallbackTotals={fallbackTotals}
-                isLoading={activeQuery.isLoading}
-                isError={activeQuery.isError}
-                error={activeQuery.error}
-              />
-            )}
-
-            {activeTab === 'adjust' && policy.canLogDirectScore && (
-              <MemberAdjustScoreTab
-                key={memberId}
-                memberId={memberId}
-                fullName={fullName}
-                orgUnitId={orgUnitId}
-                policy={policy}
-                rules={rulesQuery.data?.rules ?? []}
-                isLoadingRules={rulesQuery.isLoading}
-              />
-            )}
-
-            {activeTab === 'edit' && policy.canEditProfile && (
-              editableMember ? (
-                <MemberProfileForm
-                  key={editableMember.id}
-                  member={editableMember}
-                  idPrefix="inspector-edit"
-                  onSaved={(updated) => {
-                    setSavedMemberOverride(updated);
-                    setRequestedTab('overview');
-                  }}
-                  onCancel={() => setRequestedTab('overview')}
-                />
-              ) : registryQuery.isLoading || (policy.canViewFull && fullQuery.isLoading) ? (
-                <div className="space-y-2">
-                  <div className="skeleton h-12 w-full" />
-                  <div className="skeleton h-12 w-full" />
-                </div>
-              ) : registryQuery.isError ? (
-                <p className="rounded-xl border border-line bg-elevated p-3.5 text-[13px] text-red-300">
-                  {registryQuery.error instanceof Error
-                    ? registryQuery.error.message
-                    : 'Could not load member registry record.'}
-                </p>
-              ) : (
-                <p className="rounded-xl border border-line p-4 text-center text-[13px] text-muted">
-                  Member profile is unavailable in the scoring registry.
-                </p>
-              )
-            )}
-          </div>
-        </MotionConfig>
-      </LazyMotion>
+      <MemberInspectorBody
+        key={requestKey}
+        open={open}
+        request={request}
+        userId={userId}
+        memberId={memberId}
+        fullName={fullName}
+        orgUnitId={orgUnitId}
+        policy={policy}
+        fullCard={fullCard}
+        publicCard={publicCard}
+        activeTotalX100={activeTotalX100}
+        approvedEntryCount={approvedEntryCount}
+        aggregationMode={aggregationMode}
+        fallbackTotals={fallbackTotals}
+        isLoadingOverview={activeQuery.isLoading}
+        isErrorOverview={activeQuery.isError}
+        errorOverview={activeQuery.error}
+        rules={rulesQuery.data?.rules ?? []}
+        isLoadingRules={rulesQuery.isLoading}
+        isLoadingFullMember={policy.canViewFull && fullQuery.isLoading}
+        onClose={onClose}
+      />
     </BottomSheet>
   );
 }
