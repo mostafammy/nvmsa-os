@@ -9,6 +9,7 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import type {
   LedgerEntryType,
+  MemberRoleTier,
   MembershipStatus,
   ParticipationLevel,
   ReviewStatus,
@@ -29,6 +30,7 @@ export const scoringMembers = sqliteTable(
       .notNull()
       .references(() => orgUnits.id, { onDelete: 'restrict' }),
     membershipStatus: text('membership_status').$type<MembershipStatus>().notNull(),
+    roleTier: text('role_tier').$type<MemberRoleTier>().notNull().default('member'),
     scoringEligible: integer('scoring_eligible', { mode: 'boolean' }).notNull().default(true),
     isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
     createdAt: text('created_at').notNull(),
@@ -41,6 +43,7 @@ export const scoringMembers = sqliteTable(
       table.isActive,
     ),
     index('idx_scoring_members_norm_name').on(table.normalizedName),
+    index('idx_scoring_members_role_tier').on(table.roleTier, table.isActive),
   ],
 );
 

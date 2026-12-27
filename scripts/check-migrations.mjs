@@ -9,6 +9,13 @@ const assistantSchema = readFileSync(join(process.cwd(), 'drizzle', '0005_scorin
 const memberAliasesSchema = readFileSync(join(process.cwd(), 'drizzle', '0006_member_search_aliases.sql'), 'utf8');
 const committeeColorsMigration = readFileSync(join(process.cwd(), 'drizzle', '0007_official_committee_colors.sql'), 'utf8');
 const renameDivisionsMigration = readFileSync(join(process.cwd(), 'drizzle', '0008_rename_support_division_units.sql'), 'utf8');
+const authorityMigrationPath = join(process.cwd(), 'drizzle', '0009_authority_hierarchy_and_member_rbac.sql');
+let authorityMigration = '';
+try {
+  authorityMigration = readFileSync(authorityMigrationPath, 'utf8');
+} catch {
+  // Handled below in verification checks
+}
 
 const EXPECTED_UNITS = [
   'SCOPH',
@@ -139,9 +146,43 @@ for (const marker of [
   }
 }
 
+if (!authorityMigration) {
+  errors.push('Missing migration file: drizzle/0009_authority_hierarchy_and_member_rbac.sql');
+} else {
+  const dropOfficeSeatsIdx = authorityMigration.indexOf('DROP TABLE office_seats');
+  const stageUnitsIdx = authorityMigration.indexOf('_mig_seat_allowed_units');
+  const stageOverridesIdx = authorityMigration.indexOf('_mig_seat_capability_overrides');
+
+  if (stageUnitsIdx === -1 || stageOverridesIdx === -1) {
+    errors.push('Missing _mig_seat_allowed_units or _mig_seat_capability_overrides staging in 0009');
+  } else if (dropOfficeSeatsIdx === -1 || stageUnitsIdx > dropOfficeSeatsIdx || stageOverridesIdx > dropOfficeSeatsIdx) {
+    errors.push('Staging tables _mig_seat_allowed_units and _mig_seat_capability_overrides must be populated before DROP TABLE office_seats in 0009');
+  }
+
+  for (const marker of [
+    "'eb_vp'",
+    "'eb_secgen'",
+    "'eb_treasurer'",
+    "'general_assistant'",
+    "'coordinator'",
+    "'member'",
+    'can_manage_permissions',
+    'role_tier',
+    'scoring_members',
+    'member_capability_overrides',
+    "'MEMBER_ROLE'",
+    "'MEMBER_OVERRIDE'",
+    'seat_audit_log',
+  ]) {
+    if (!authorityMigration.includes(marker)) {
+      errors.push(`Missing authority hierarchy / member RBAC invariant in 0009: ${marker}`);
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error('Migration verification failed:\n' + errors.map((e) => `- ${e}`).join('\n'));
   process.exit(1);
 }
 
-console.log('Migration check passed (11 org_units, 13 office_seats, uq_active_post_date, and scoring engine schema/rules verified).');
+console.log('Migration check passed (11 org_units, 13 office_seats, uq_active_post_date, scoring engine, and 0009 authority hierarchy verified).');
