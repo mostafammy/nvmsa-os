@@ -858,4 +858,259 @@ describe('MemberIngestionService', () => {
     expect(hana!.membershipStatus).toBe('ACTIVE');
     expect(hana!.scoringEligible).toBe(false);
   });
+
+  it('blocks non-super_admin email change on a member holding capabilities the actor lacks and aborts atomically', async () => {
+    const repo = new InMemoryScoringRepository({
+      orgUnits: SEED_UNITS,
+      members: [
+        makeMember({
+          id: 'NVMSA-2627-030',
+          fullName: 'Privileged Approver',
+          email: 'approver@nvmsa.org',
+          roleTier: 'member',
+        }),
+        makeMember({
+          id: 'NVMSA-2627-031',
+          fullName: 'Regular Member',
+          email: 'regular@nvmsa.org',
+          roleTier: 'member',
+        }),
+      ],
+    });
+    repo.memberSecurityContexts.set('NVMSA-2627-030', {
+      activeSeatTier: null,
+      effectiveCapabilities: {
+        ...getCapabilitiesForTier('member'),
+        canApproveScores: true,
+      },
+    });
+
+    const registrarActor: SeatSessionUser = {
+      ...makeActor('officer_sc', 'REGISTRAR'),
+      capabilities: {
+        ...getCapabilitiesForTier('officer_sc'),
+        canManageScoringRegistry: true,
+        canApproveScores: false,
+      },
+    };
+
+    const service = new MemberIngestionService(
+      repo,
+      repo,
+      repo,
+      makeStubExtractor({ source: 'csv', candidates: [], aiUsed: false, aiFallbackReason: null }),
+      new ReconciliationChain(),
+      makeStubAliasGenerator(),
+      undefined,
+      () => new Date(NOW_ISO),
+    );
+
+    let caught: unknown;
+    try {
+      await service.commit(
+        {
+          source: 'csv',
+          decisions: [
+            {
+              clientKey: 'row-sibling',
+              action: 'UPDATE',
+              targetMemberId: 'NVMSA-2627-031',
+              fullName: 'Regular Member Updated',
+              email: 'regular.new@nvmsa.org',
+              orgUnitId: 'SCORA',
+              membershipStatus: 'ACTIVE',
+              searchAliases: [],
+            },
+            {
+              clientKey: 'row-approver',
+              action: 'UPDATE',
+              targetMemberId: 'NVMSA-2627-030',
+              fullName: 'Privileged Approver',
+              email: 'hijacked@nvmsa.org',
+              orgUnitId: 'SCORA',
+              membershipStatus: 'ACTIVE',
+              searchAliases: [],
+            },
+          ],
+        },
+        registrarActor,
+        { requestId: 'req-cap-guard', routeKey: 'POST /scoring/admin/registry/ingest/commit' },
+      );
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ValidationError);
+    const errors = ((caught as ValidationError).details as { errors: Array<{ clientKey: string; memberId: string | null; message: string }> }).errors;
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.clientKey).toBe('row-approver');
+    expect(errors[0]!.memberId).toBe('NVMSA-2627-030');
+    expect(errors[0]!.message).toContain('canApproveScores');
+
+    expect((await repo.findMemberById('NVMSA-2627-030'))!.email).toBe('approver@nvmsa.org');
+    expect((await repo.findMemberById('NVMSA-2627-031'))!.email).toBe('regular@nvmsa.org');
+    expect(repo.revokedSessionEmails).toEqual([]);
+    expect(repo.auditLogs).toHaveLength(0);
+  });
+
+  it('blocks non-super_admin email change on a member with higher/equal roleTier or active linked seat', async () => {
+    const repo = new InMemoryScoringRepository({
+      orgUnits: SEED_UNITS,
+      members: [
+        makeMember({
+          id: 'NVMSA-2627-040',
+          fullName: 'Higher Ranked GA',
+          email: 'ga@nvmsa.org',
+          roleTier: 'general_assistant',
+        }),
+        makeMember({
+          id: 'NVMSA-2627-042',
+          fullName: 'Equal Ranked Coordinator',
+          email: 'coord@nvmsa.org',
+          roleTier: 'coordinator',
+        }),
+        makeMember({
+          id: 'NVMSA-2627-041',
+          fullName: 'Seat Linked Member',
+          email: 'seated@nvmsa.org',
+          roleTier: 'member',
+        }),
+      ],
+    });
+    repo.memberSecurityContexts.set('NVMSA-2627-041', {
+      activeSeatTier: 'eb_president',
+      effectiveCapabilities: getCapabilitiesForTier('eb_president'),
+    });
+
+    const coordinatorRegistrar: SeatSessionUser = {
+      ...makeActor('coordinator', 'COORD_REG'),
+      capabilities: {
+        ...getCapabilitiesForTier('coordinator'),
+        canManageScoringRegistry: true,
+      },
+    };
+
+    const service = new MemberIngestionService(
+      repo,
+      repo,
+      repo,
+      makeStubExtractor({ source: 'csv', candidates: [], aiUsed: false, aiFallbackReason: null }),
+      new ReconciliationChain(),
+      makeStubAliasGenerator(),
+      undefined,
+      () => new Date(NOW_ISO),
+    );
+
+    let caught: unknown;
+    try {
+      await service.commit(
+        {
+          source: 'csv',
+          decisions: [
+            {
+              clientKey: 'row-tier',
+              action: 'UPDATE',
+              targetMemberId: 'NVMSA-2627-040',
+              fullName: 'Higher Ranked GA',
+              email: 'ga.new@nvmsa.org',
+              orgUnitId: 'SCORA',
+              membershipStatus: 'ACTIVE',
+              searchAliases: [],
+            },
+            {
+              clientKey: 'row-equal-tier',
+              action: 'UPDATE',
+              targetMemberId: 'NVMSA-2627-042',
+              fullName: 'Equal Ranked Coordinator',
+              email: 'coord.new@nvmsa.org',
+              orgUnitId: 'SCORA',
+              membershipStatus: 'ACTIVE',
+              searchAliases: [],
+            },
+            {
+              clientKey: 'row-seat',
+              action: 'UPDATE',
+              targetMemberId: 'NVMSA-2627-041',
+              fullName: 'Seat Linked Member',
+              email: 'seated.new@nvmsa.org',
+              orgUnitId: 'SCORA',
+              membershipStatus: 'ACTIVE',
+              searchAliases: [],
+            },
+          ],
+        },
+        coordinatorRegistrar,
+        { requestId: 'req-rank-guard', routeKey: 'POST /scoring/admin/registry/ingest/commit' },
+      );
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ValidationError);
+    const errors = ((caught as ValidationError).details as { errors: Array<{ clientKey: string; memberId: string | null; message: string }> }).errors;
+    expect(errors).toHaveLength(3);
+    expect(errors.map((e) => e.clientKey)).toEqual(['row-tier', 'row-equal-tier', 'row-seat']);
+    expect(errors[0]!.message).toContain('Insufficient rank');
+    expect(errors[1]!.message).toContain('Insufficient rank');
+    expect(errors[2]!.message).toContain('active seat');
+
+    expect((await repo.findMemberById('NVMSA-2627-040'))!.email).toBe('ga@nvmsa.org');
+    expect((await repo.findMemberById('NVMSA-2627-042'))!.email).toBe('coord@nvmsa.org');
+    expect((await repo.findMemberById('NVMSA-2627-041'))!.email).toBe('seated@nvmsa.org');
+    expect(repo.revokedSessionEmails).toEqual([]);
+    expect(repo.auditLogs).toHaveLength(0);
+  });
+
+  it('revokes sessions for the previous email on a legitimate lower-ranked UPDATE email change', async () => {
+    const repo = new InMemoryScoringRepository({
+      orgUnits: SEED_UNITS,
+      members: [
+        makeMember({
+          id: 'NVMSA-2627-050',
+          fullName: 'Lower Ranked Member',
+          email: 'Old.Email@NVMSA.org',
+          roleTier: 'member',
+        }),
+      ],
+    });
+
+    const service = new MemberIngestionService(
+      repo,
+      repo,
+      repo,
+      makeStubExtractor({ source: 'csv', candidates: [], aiUsed: false, aiFallbackReason: null }),
+      new ReconciliationChain(),
+      makeStubAliasGenerator(),
+      undefined,
+      () => new Date(NOW_ISO),
+    );
+
+    const result = await service.commit(
+      {
+        source: 'csv',
+        decisions: [
+          {
+            clientKey: 'row-legit',
+            action: 'UPDATE',
+            targetMemberId: 'NVMSA-2627-050',
+            fullName: 'Lower Ranked Member',
+            email: 'new.email@nvmsa.org',
+            orgUnitId: 'SCORA',
+            membershipStatus: 'ACTIVE',
+            searchAliases: [],
+          },
+        ],
+      },
+      MANAGER_ACTOR,
+      { requestId: 'req-legit-email', routeKey: 'POST /scoring/admin/registry/ingest/commit' },
+    );
+
+    expect(result.updated).toBe(1);
+    expect(result.updatedIds).toEqual(['NVMSA-2627-050']);
+    expect((await repo.findMemberById('NVMSA-2627-050'))!.email).toBe('new.email@nvmsa.org');
+    expect(repo.revokedSessionEmails).toEqual(['old.email@nvmsa.org']);
+    expect(repo.auditLogs).toHaveLength(1);
+    const diff = JSON.parse(repo.auditLogs[0]!.diffJson) as Record<string, unknown>;
+    expect(diff.revokedSessionCount).toBe(1);
+  });
 });

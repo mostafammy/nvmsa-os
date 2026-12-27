@@ -35,6 +35,29 @@ import type {
   UpsertMemberRecord,
 } from '../repositories/scoring.repository.types';
 
+export async function getMemberIdentityMutationError(
+  actor: SeatSessionUser,
+  existing: ScoringMemberRow,
+  registryRepo: Pick<IMemberRegistryRepository, 'getMemberSecurityContext'>,
+): Promise<string | null> {
+  if (actor.tier === 'super_admin') return null;
+  if (!canActorManageTargetTier(actor.tier, existing.roleTier)) {
+    return `Insufficient rank to change email or deactivate member "${existing.id}" (${existing.roleTier})`;
+  }
+  const sec = await registryRepo.getMemberSecurityContext(existing.id);
+  if (!sec) return null;
+  if (sec.activeSeatTier && !canActorManageTargetTier(actor.tier, sec.activeSeatTier)) {
+    return `Insufficient rank to change email or deactivate member "${existing.id}" linked to active seat (${sec.activeSeatTier})`;
+  }
+  const higherCaps = CONFIGURABLE_CAPABILITIES.filter(
+    ({ key }) => sec.effectiveCapabilities[key] === true && !actor.capabilities[key],
+  ).map(({ key }) => key);
+  if (higherCaps.length > 0) {
+    return `Cannot change email or deactivate member "${existing.id}" holding capabilities you lack: ${higherCaps.join(', ')}`;
+  }
+  return null;
+}
+
 export class ScoringRegistryService {
   constructor(
     private readonly readRepo: IScoringReadRepository,
@@ -53,28 +76,6 @@ export class ScoringRegistryService {
       throw new ValidationError('A reason (at least 3 characters) is required for platform actions');
     }
     return actor;
-  }
-
-  private async getIdentityMutationError(
-    actor: SeatSessionUser,
-    existing: ScoringMemberRow,
-  ): Promise<string | null> {
-    if (actor.tier === 'super_admin') return null;
-    if (!canActorManageTargetTier(actor.tier, existing.roleTier)) {
-      return `Insufficient rank to change email or deactivate member "${existing.id}" (${existing.roleTier})`;
-    }
-    const sec = await this.registryRepo.getMemberSecurityContext(existing.id);
-    if (!sec) return null;
-    if (sec.activeSeatTier && !canActorManageTargetTier(actor.tier, sec.activeSeatTier)) {
-      return `Insufficient rank to change email or deactivate member "${existing.id}" linked to active seat (${sec.activeSeatTier})`;
-    }
-    const higherCaps = CONFIGURABLE_CAPABILITIES.filter(
-      ({ key }) => sec.effectiveCapabilities[key] === true && !actor.capabilities[key],
-    ).map(({ key }) => key);
-    if (higherCaps.length > 0) {
-      return `Cannot change email or deactivate member "${existing.id}" holding capabilities you lack: ${higherCaps.join(', ')}`;
-    }
-    return null;
   }
 
   async listMembers(actor: SeatSessionUser | null): Promise<ScoringMemberView[]> {
@@ -133,7 +134,11 @@ export class ScoringRegistryService {
         const emailChanged = email !== existing.email.trim().toLowerCase();
         const deactivated = nextIsActive === false && existing.isActive;
         if (emailChanged || deactivated) {
-          const guardError = await this.getIdentityMutationError(validActor, existing);
+          const guardError = await getMemberIdentityMutationError(
+            validActor,
+            existing,
+            this.registryRepo,
+          );
           if (guardError) {
             errors.push({ index: i, memberId: m.id, message: guardError });
             continue;
@@ -237,7 +242,11 @@ export class ScoringRegistryService {
     const revokeSessionsForEmail = emailChanged || deactivated ? existing.email : undefined;
 
     if (emailChanged || deactivated) {
-      const guardError = await this.getIdentityMutationError(validActor, existing);
+      const guardError = await getMemberIdentityMutationError(
+        validActor,
+        existing,
+        this.registryRepo,
+      );
       if (guardError) throw new ForbiddenError(guardError);
     }
 
