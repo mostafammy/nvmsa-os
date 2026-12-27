@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
-import type { SeatCapabilities } from '@shared/constants';
+import { isOfficialSeatTier, type SeatCapabilities } from '@shared/constants';
 import type { AppEnv } from '../config/env';
 import { ForbiddenError, UnauthorizedError } from '../errors/domain-errors';
 
@@ -28,7 +28,7 @@ export function requireAuthenticated(): MiddlewareHandler<AppEnv> {
 export function requireSeat(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const user = assertAuthenticatedUser(c);
-    if ((user.tier as string) === 'member') {
+    if (!isOfficialSeatTier(user.tier) && user.tier !== 'super_admin') {
       throw new ForbiddenError('Official NVMSA seat required for this action');
     }
 

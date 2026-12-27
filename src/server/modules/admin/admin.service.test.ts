@@ -368,7 +368,7 @@ describe('AdminService Governance & Authority Hierarchy', () => {
     await service.updateMemberOverride(
       'mem-dual',
       { canManageConfig: true },
-      secgenActor,
+      presActor,
       'req-dual-admin',
     );
 
@@ -598,5 +598,117 @@ describe('AdminService Governance & Authority Hierarchy', () => {
     // Verify override stayed false
     const members = await service.listMembersAccess({ q: 'omar' }, presActor);
     expect(members[0]?.effectiveCapabilities.canApproveScores).toBe(false);
+  });
+
+  it('prevents self-targeting and cross-rank tampering on dual-identity scoring_members rows', async () => {
+    const seededMembers: AdminMemberRecord[] = [
+      ...SEED_MEMBERS,
+      {
+        id: 'mem-pres',
+        fullName: 'President Personal',
+        email: 'president.nvmsa@gmail.com',
+        orgUnitId: 'EB',
+        isActive: true,
+        roleTier: 'member',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'mem-vp',
+        fullName: 'VP Personal',
+        email: 'vp.nvmsa@gmail.com',
+        orgUnitId: 'EB',
+        isActive: true,
+        roleTier: 'member',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS, seededMembers);
+    const service = new AdminService(repo);
+
+    // Outgoing SecGen cannot promote or plant overrides on their own scoring_members row
+    await expect(
+      service.updateMemberRole('mem-dual', { roleTier: 'general_assistant' }, secgenActor),
+    ).rejects.toThrow(/Cannot modify your own member role or permissions/);
+    await expect(
+      service.updateMemberOverride('mem-dual', { canBookSlots: true }, secgenActor),
+    ).rejects.toThrow(/Cannot modify your own member role or permissions/);
+    await expect(
+      service.resetMemberOverride('mem-dual', undefined, secgenActor),
+    ).rejects.toThrow(/Cannot modify your own member role or permissions/);
+
+    // SecGen (60) cannot edit PRES (80) or VP (70)'s linked scoring_members row
+    await expect(
+      service.updateMemberRole('mem-pres', { roleTier: 'coordinator' }, secgenActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.updateMemberOverride('mem-pres', { canBookSlots: true }, secgenActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.resetMemberOverride('mem-pres', undefined, secgenActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    await expect(
+      service.updateMemberRole('mem-vp', { roleTier: 'coordinator' }, secgenActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.updateMemberOverride('mem-vp', { canBookSlots: true }, secgenActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.resetMemberOverride('mem-vp', undefined, secgenActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // super_admin can still manage any visible member's role and overrides
+    const updated = await service.updateMemberRole(
+      'mem-pres',
+      { roleTier: 'coordinator', reason: 'Governance adjustment' },
+      superAdminActor,
+    );
+    expect(updated.roleTier).toBe('coordinator');
+    const overridden = await service.updateMemberOverride(
+      'mem-pres',
+      { canBookSlots: true, reason: 'Temporary delegation' },
+      superAdminActor,
+    );
+    expect(overridden.overrides.canBookSlots).toBe(true);
+    await service.resetMemberOverride('mem-pres', 'Cleanup after term', superAdminActor);
+  });
+
+  it('clears member_capability_overrides.canBookSlots alongside seat overrides when clearBookingOverrides is true', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS, SEED_MEMBERS);
+    const service = new AdminService(repo, () => new Date('2026-12-03T10:00:00.000Z'));
+
+    await service.updateSeatOverride('LPO', { canBookSlots: true }, presActor);
+    await service.updateMemberOverride(
+      'mem-1',
+      { canBookSlots: true, canSubmitScoringBatch: true },
+      presActor,
+    );
+
+    await service.updateLcConfig(
+      { officerBookingEnabled: false, clearBookingOverrides: true },
+      presActor,
+    );
+
+    const overview = await service.getPermissionsOverview(presActor);
+    expect(
+      overview.seats.find((s) => s.seatCode === 'LPO')?.overrides.canBookSlots,
+    ).toBeNull();
+
+    const members = await service.listMembersAccess({ q: 'sara' }, presActor);
+    expect(members[0]?.overrides.canBookSlots).toBeNull();
+    expect(members[0]?.effectiveCapabilities.canBookSlots).toBe(false);
+    // Non-booking override flags remain untouched
+    expect(members[0]?.overrides.canSubmitScoringBatch).toBe(true);
+  });
+
+  it('searches members by orgUnitId case-insensitively in listMembersAccess', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS, SEED_MEMBERS);
+    const service = new AdminService(repo);
+
+    const byUpperUnit = await service.listMembersAccess({ q: 'SCOME' }, secgenActor);
+    expect(byUpperUnit.map((m) => m.memberId)).toEqual(['mem-2']);
+
+    const byLowerUnit = await service.listMembersAccess({ q: 'scome' }, secgenActor);
+    expect(byLowerUnit.map((m) => m.memberId)).toEqual(['mem-2']);
   });
 });

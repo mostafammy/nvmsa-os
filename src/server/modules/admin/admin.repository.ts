@@ -522,10 +522,13 @@ export class D1AdminRepository implements IAdminRepository {
     const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
 
     if (cmd.clearBookingOverrides) {
-      const clearOverridesOp = this.db
+      const clearSeatOverridesOp = this.db
         .update(seatCapabilityOverrides)
         .set({ canBookSlots: null, updatedAt: cmd.next.updatedAt });
-      await this.db.batch([upsertOp, clearOverridesOp, auditOp]);
+      const clearMemberOverridesOp = this.db
+        .update(memberCapabilityOverrides)
+        .set({ canBookSlots: null, updatedAt: cmd.next.updatedAt });
+      await this.db.batch([upsertOp, clearSeatOverridesOp, clearMemberOverridesOp, auditOp]);
     } else {
       await this.db.batch([upsertOp, auditOp]);
     }
@@ -642,6 +645,7 @@ export class D1AdminRepository implements IAdminRepository {
           sql`lower(${scoringMembers.fullName}) like ${pattern} escape '\\'`,
           sql`lower(${scoringMembers.normalizedName}) like ${pattern} escape '\\'`,
           sql`lower(${scoringMembers.email}) like ${pattern} escape '\\'`,
+          sql`lower(${scoringMembers.orgUnitId}) like ${pattern} escape '\\'`,
         ),
       );
     }
@@ -917,6 +921,16 @@ export class InMemoryAdminRepository implements IAdminRepository {
           updatedAt: cmd.next.updatedAt,
         });
       }
+      for (const [memberId, record] of this.memberOverridesMap.entries()) {
+        this.memberOverridesMap.set(memberId, {
+          ...record,
+          overrides: {
+            ...record.overrides,
+            canBookSlots: null,
+          },
+          updatedAt: cmd.next.updatedAt,
+        });
+      }
     }
     this.auditLogs.push({ ...cmd.audit });
     return { ...this.lcConfigState };
@@ -987,8 +1001,15 @@ export class InMemoryAdminRepository implements IAdminRepository {
         }
         if (trimmedQuery) {
           const matchesName = member.fullName.toLowerCase().includes(trimmedQuery);
+          const matchesNormalizedName = member.fullName
+            .normalize('NFKD')
+            .toLowerCase()
+            .includes(trimmedQuery);
           const matchesEmail = member.email.toLowerCase().includes(trimmedQuery);
-          if (!matchesName && !matchesEmail) return false;
+          const matchesOrgUnit = member.orgUnitId.toLowerCase().includes(trimmedQuery);
+          if (!matchesName && !matchesNormalizedName && !matchesEmail && !matchesOrgUnit) {
+            return false;
+          }
         }
         if (query.customOnly) {
           const ovr = this.memberOverridesMap.get(member.id);

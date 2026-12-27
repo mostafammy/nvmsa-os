@@ -58,7 +58,6 @@ export const SEAT_BRANCHES = [
 export type SeatBranch = (typeof SEAT_BRANCHES)[number];
 
 export const SUPER_ADMIN_SEAT_CODE = 'SUPER_ADMIN';
-export const SCORE_AUTHORITY_SEAT_CODE = 'SecGen';
 export const MASKED_SUPER_ADMIN_LABEL = 'Platform Maintenance';
 export const MASKED_SUPER_ADMIN_ROLE = 'system';
 

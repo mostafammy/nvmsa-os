@@ -163,6 +163,6 @@ When a user's email matches both an active row in `office_seats` and a row in `s
    - Changing a seat's `assignedEmail` or setting `isActive = false` atomically deletes active Better Auth `sessions` for the previous seat holder's email.  
    - Changing a `scoring_members` record's `email` or setting `isActive = false` atomically deletes active Better Auth `sessions` for that member's email.
 6. **Fail-Closed CSRF (`requireSameOrigin()`):**  
-   - All mutating endpoints under `/api/v1/admin/*`, `/api/v1/scoring/admin/*`, and `/api/v1/assistant/*` enforce `requireSameOrigin()`.
+   - All mutating endpoints under `/api/v1/admin/*`, `/api/v1/scoring/admin/*`, and `/api/v1/assistant/proposals/*` enforce `requireSameOrigin()` (noting that `POST /api/v1/assistant/chat` and `DELETE /api/v1/assistant/threads/:id` rely on `securityHeaders` Origin validation when an `Origin` header is present).
 7. **Capability-Only Authorization (Zero Split-Brain):**  
    - Scoring, Calendar, Assistant, and Admin routes/UI gate strictly on resolved capabilities (`canApproveScores`, `canLogPrivateScores`, `canManageScoringRegistry`, `canBookSlots`, etc.) rather than hardcoded `seatCode === 'SecGen'` or `requireSeat()` checks, so delegated `general_assistant`, `coordinator`, and `member` accounts operate consistently end-to-end.

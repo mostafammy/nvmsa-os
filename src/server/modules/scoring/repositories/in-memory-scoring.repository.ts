@@ -1,4 +1,8 @@
-import { DEFAULT_LC_CONFIG, type MembershipStatus } from '@shared/constants';
+import {
+  DEFAULT_LC_CONFIG,
+  getCapabilitiesForTier,
+  type MembershipStatus,
+} from '@shared/constants';
 import { computeSummaryTotals } from '@shared/domain/scoring';
 import type {
   LcConfigPublic,
@@ -31,6 +35,7 @@ import type {
   EnrichedScoreChangeEventRow,
   InsertApprovedEntryAtomicCommand,
   IScoringRepository,
+  MemberSecurityContext,
   PillarDelta,
   RejectEventBatchAtomicCommand,
   ReplaceLedgerEntryAtomicCommand,
@@ -50,6 +55,7 @@ export class InMemoryScoringRepository implements IScoringRepository {
   readonly changeEvents: ScoreChangeEventRow[] = [];
   readonly auditLogs: ScoringAuditLogRow[] = [];
   readonly revokedSessionEmails: string[] = [];
+  readonly memberSecurityContexts = new Map<string, MemberSecurityContext>();
   readonly idempotencyMap = new Map<string, IdempotencyRecordInput>();
   lcConfigState: LcConfigPublic = { ...DEFAULT_LC_CONFIG };
 
@@ -230,10 +236,27 @@ export class InMemoryScoringRepository implements IScoringRepository {
     return null;
   }
 
+  async getMemberSecurityContext(memberId: string): Promise<MemberSecurityContext | null> {
+    const member = this.membersMap.get(memberId);
+    if (!member) return null;
+    const configured = this.memberSecurityContexts.get(memberId);
+    if (configured) {
+      return {
+        activeSeatTier: configured.activeSeatTier,
+        effectiveCapabilities: { ...configured.effectiveCapabilities },
+      };
+    }
+    return {
+      activeSeatTier: null,
+      effectiveCapabilities: getCapabilitiesForTier(member.roleTier),
+    };
+  }
+
   async upsertMembersAtomic(
     rows: readonly UpsertMemberRecord[],
     audit: ScoringAuditLogRow,
     idempotency?: IdempotencyRecordInput,
+    revokeSessionsForEmails?: readonly string[],
   ): Promise<{ created: number; updated: number }> {
     const projectedEmails = new Map<string, string>();
     for (const existing of this.membersMap.values()) {
@@ -274,6 +297,16 @@ export class InMemoryScoringRepository implements IScoringRepository {
         this.idempKey(idempotency.key, idempotency.userId, idempotency.route),
         idempotency,
       );
+    }
+    if (revokeSessionsForEmails && revokeSessionsForEmails.length > 0) {
+      const seen = new Set<string>();
+      for (const email of revokeSessionsForEmails) {
+        const lower = email.trim().toLowerCase();
+        if (lower && !seen.has(lower)) {
+          seen.add(lower);
+          this.revokedSessionEmails.push(lower);
+        }
+      }
     }
     return { created, updated };
   }

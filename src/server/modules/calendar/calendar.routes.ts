@@ -18,7 +18,6 @@ import { createDb } from '../../core/db/client';
 import {
   requireAuthenticated,
   requireCapability,
-  requireSeat,
 } from '../../core/middleware/require-role';
 import { defaultCalendarPolicy } from './calendar.policy';
 import { D1SlotRepository } from './calendar.repository';
@@ -110,13 +109,13 @@ export const calendarRoutes = new Hono<AppEnv>()
 
     return res;
   })
-  .get('/relocations', requireSeat(), async (c) => {
+  .get('/relocations', requireAuthenticated(), async (c) => {
     const service = createCalendarService(c.env.DB);
     const items = await service.listRelocations(c.get('user'));
     c.header('Cache-Control', 'private, no-store');
     return c.json({ items });
   })
-  .get('/slots/:id/history', requireSeat(), async (c) => {
+  .get('/slots/:id/history', requireAuthenticated(), async (c) => {
     const id = c.req.param('id');
     const service = createCalendarService(c.env.DB);
     const history = await service.listSlotHistory(id, c.get('user'));

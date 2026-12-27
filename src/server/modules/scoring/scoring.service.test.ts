@@ -890,4 +890,160 @@ describe('Scoring Engine Services End-to-End', () => {
     );
     expect(repo.revokedSessionEmails).toEqual(['sara@nvmsa.org', 'ali@nvmsa.org']);
   });
+
+  it('blocks non-super_admin email reassignment or deactivation on higher/equal rank or higher-capability members', async () => {
+    const { repo, registry } = setup();
+
+    // Add a coordinator member and a member holding canApproveScores
+    repo.membersMap.set('NVMSA-2627-COORD', {
+      id: 'NVMSA-2627-COORD',
+      fullName: 'Coord Member',
+      normalizedName: 'coord member',
+      searchAliasesJson: '[]',
+      email: 'coord@nvmsa.org',
+      orgUnitId: 'SCOME',
+      membershipStatus: 'ACTIVE',
+      roleTier: 'coordinator',
+      scoringEligible: true,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    repo.membersMap.set('NVMSA-2627-APPROVER', {
+      id: 'NVMSA-2627-APPROVER',
+      fullName: 'Delegated Approver',
+      normalizedName: 'delegated approver',
+      searchAliasesJson: '[]',
+      email: 'approver@nvmsa.org',
+      orgUnitId: 'SCOME',
+      membershipStatus: 'ACTIVE',
+      roleTier: 'member',
+      scoringEligible: true,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    repo.memberSecurityContexts.set('NVMSA-2627-APPROVER', {
+      activeSeatTier: null,
+      effectiveCapabilities: {
+        ...getCapabilitiesForTier('member'),
+        canApproveScores: true,
+      },
+    });
+    repo.memberSecurityContexts.set('NVMSA-2627-001', {
+      activeSeatTier: 'eb_vp',
+      effectiveCapabilities: getCapabilitiesForTier('eb_vp'),
+    });
+
+    const presRegistryActor: SeatSessionUser = {
+      id: 'u-pres',
+      name: 'President',
+      email: 'pres@nvmsa.org',
+      seatCode: 'PRES',
+      seatTitle: 'President',
+      tier: 'eb_president',
+      allowedOrgUnits: ['EB'],
+      defaultOrgUnitId: 'EB',
+      capabilities: {
+        ...getCapabilitiesForTier('eb_president'),
+        canManageScoringRegistry: true,
+      },
+    };
+    const memberRegistryActor: SeatSessionUser = {
+      id: 'u-mem-reg',
+      name: 'Member Registrar',
+      email: 'reg@nvmsa.org',
+      seatCode: 'NVMSA-2627-099',
+      seatTitle: 'Member',
+      tier: 'member',
+      allowedOrgUnits: ['SCOME'],
+      defaultOrgUnitId: 'SCOME',
+      capabilities: {
+        ...getCapabilitiesForTier('member'),
+        canManageScoringRegistry: true,
+      },
+    };
+
+    // Equal/higher roleTier blocked for non-super_admin
+    await expect(
+      registry.updateMember('NVMSA-2627-COORD', { email: 'hijack@evil.org' }, memberRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      registry.updateMember('NVMSA-2627-COORD', { isActive: false }, memberRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Higher effective capability (canApproveScores) blocked even when roleTier is lower
+    await expect(
+      registry.updateMember('NVMSA-2627-APPROVER', { email: 'hijack@evil.org' }, presRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      registry.updateMember('NVMSA-2627-APPROVER', { isActive: false }, presRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Active linked seat outranking actor (eb_vp > eb_secgen) blocked
+    await expect(
+      registry.updateMember('NVMSA-2627-001', { email: 'hijack@evil.org' }, secGenActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      registry.updateMember('NVMSA-2627-001', { isActive: false }, secGenActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // importMembers blocks entire import when any row tries to overwrite a privileged member
+    const blockedImport = await registry.importMembers(
+      {
+        dryRun: false,
+        members: [
+          {
+            id: 'NVMSA-2627-002',
+            fullName: 'Ali Hassan',
+            email: 'ali.new@nvmsa.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+          },
+          {
+            id: 'NVMSA-2627-APPROVER',
+            fullName: 'Delegated Approver',
+            email: 'hijack@evil.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+          },
+        ],
+      },
+      presRegistryActor,
+    );
+    expect(blockedImport.errors).toHaveLength(1);
+    expect(blockedImport.errors[0]?.memberId).toBe('NVMSA-2627-APPROVER');
+    expect(repo.membersMap.get('NVMSA-2627-002')?.email).toBe('ali@nvmsa.org');
+    expect(repo.membersMap.get('NVMSA-2627-APPROVER')?.email).toBe('approver@nvmsa.org');
+    expect(repo.revokedSessionEmails).toEqual([]);
+
+    // Legitimate importMembers email change + deactivation on lower-ranked members revokes sessions
+    repo.memberSecurityContexts.delete('NVMSA-2627-001');
+    const okImport = await registry.importMembers(
+      {
+        dryRun: false,
+        members: [
+          {
+            id: 'NVMSA-2627-001',
+            fullName: 'Sara Ahmed',
+            email: 'sara.updated@nvmsa.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+          },
+          {
+            id: 'NVMSA-2627-002',
+            fullName: 'Ali Hassan',
+            email: 'ali@nvmsa.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+            isActive: false,
+          },
+        ],
+      },
+      secGenActor,
+    );
+    expect(okImport.errors).toEqual([]);
+    expect(okImport.toUpdate).toBe(2);
+    expect(repo.revokedSessionEmails).toEqual(['sara@nvmsa.org', 'ali@nvmsa.org']);
+  });
 });

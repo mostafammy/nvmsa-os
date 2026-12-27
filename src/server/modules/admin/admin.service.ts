@@ -149,6 +149,30 @@ function buildActiveSeatCodeByEmail(seats: OfficeSeatView[]): Map<string, string
   return map;
 }
 
+function assertCanMutateMemberIdentity(
+  actor: SeatSessionUser,
+  member: AdminMemberRecord,
+  seats: OfficeSeatView[],
+): void {
+  if (actor.tier === 'super_admin') return;
+  const memberEmail = member.email.trim().toLowerCase();
+  const actorEmail = actor.email.trim().toLowerCase();
+  if (memberEmail === actorEmail) {
+    throw new ForbiddenError('Cannot modify your own member role or permissions');
+  }
+  const linkedSeat = seats.find(
+    (seat) =>
+      seat.isActive &&
+      !isImmutableTarget(seat) &&
+      seat.assignedEmail.trim().toLowerCase() === memberEmail,
+  );
+  if (linkedSeat && !canActorManageTargetTier(actor.tier, linkedSeat.tier)) {
+    throw new ForbiddenError(
+      `Insufficient rank to manage member linked to "${linkedSeat.seatCode}" (${linkedSeat.tier})`,
+    );
+  }
+}
+
 function buildAuditEntry(params: {
   targetType: GovernanceAuditTargetType;
   targetId: string;
@@ -781,11 +805,6 @@ export class AdminService {
     if (!member) {
       throw new NotFoundError(`Member "${memberId}" not found`);
     }
-    if (!canActorChangeMemberRole(validActor.tier, member.roleTier, input.roleTier)) {
-      throw new ForbiddenError(
-        `Insufficient rank to change member role from "${member.roleTier}" to "${input.roleTier}"`,
-      );
-    }
 
     const [currentOverride, currentTierPolicy, nextTierPolicy, lcConfig, seats] = await Promise.all(
       [
@@ -796,6 +815,12 @@ export class AdminService {
         this.repo.listSeats(),
       ],
     );
+    assertCanMutateMemberIdentity(validActor, member, seats);
+    if (!canActorChangeMemberRole(validActor.tier, member.roleTier, input.roleTier)) {
+      throw new ForbiddenError(
+        `Insufficient rank to change member role from "${member.roleTier}" to "${input.roleTier}"`,
+      );
+    }
 
     const beforeEffective = resolveEffectiveCapabilities({
       tier: member.roleTier,
@@ -851,8 +876,6 @@ export class AdminService {
     if (!member) {
       throw new NotFoundError(`Member "${memberId}" not found`);
     }
-    assertCanMutateTarget(validActor, { tier: member.roleTier, label: member.fullName });
-    assertNoEscalation(validActor, input);
 
     const [currentOverride, tierPolicy, lcConfig, seats] = await Promise.all([
       this.repo.findMemberOverride(member.id),
@@ -860,6 +883,9 @@ export class AdminService {
       this.repo.getLcConfig(),
       this.repo.listSeats(),
     ]);
+    assertCanMutateMemberIdentity(validActor, member, seats);
+    assertCanMutateTarget(validActor, { tier: member.roleTier, label: member.fullName });
+    assertNoEscalation(validActor, input);
 
     const mergedOverrides = mergeOverrides(currentOverride?.overrides, input);
     const beforeEffective = resolveEffectiveCapabilities({
@@ -916,13 +942,15 @@ export class AdminService {
     if (!member) {
       throw new NotFoundError(`Member "${memberId}" not found`);
     }
-    assertCanMutateTarget(validActor, { tier: member.roleTier, label: member.fullName });
 
-    const [previous, tierPolicy, lcConfig] = await Promise.all([
+    const [previous, tierPolicy, lcConfig, seats] = await Promise.all([
       this.repo.findMemberOverride(member.id),
       this.repo.findTierPolicy(member.roleTier),
       this.repo.getLcConfig(),
+      this.repo.listSeats(),
     ]);
+    assertCanMutateMemberIdentity(validActor, member, seats);
+    assertCanMutateTarget(validActor, { tier: member.roleTier, label: member.fullName });
 
     const beforeEffective = resolveEffectiveCapabilities({
       tier: member.roleTier,

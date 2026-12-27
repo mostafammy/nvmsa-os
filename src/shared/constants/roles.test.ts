@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CONFIGURABLE_CAPABILITIES,
   DEFAULT_LC_CONFIG,
-  PRESIDENT_LOCKED_CAPABILITIES,
   getCapabilitiesForTier,
   hasAdminAccess,
-  isScoreAuthoritySeat,
   resolveEffectiveCapabilities,
 } from './roles';
 
@@ -26,7 +24,6 @@ describe('Capability Registry & Policy Resolution (re-exports)', () => {
       'canManageScoringRegistry',
     ]);
 
-    expect(PRESIDENT_LOCKED_CAPABILITIES).toEqual([]);
     expect(getCapabilitiesForTier('officer_sc').canBookSlots).toBe(true);
     expect(getCapabilitiesForTier('officer_sc').canManageConfig).toBe(false);
     expect(getCapabilitiesForTier('eb_vp').canBookSlots).toBe(true);
@@ -117,25 +114,5 @@ describe('Capability Registry & Policy Resolution (re-exports)', () => {
     expect(presResolved.canManageOrgUnits).toBe(false);
     expect(presResolved.canManageConfig).toBe(false);
     expect(presResolved.canSeeSuperAdmin).toBe(false);
-  });
-
-  it('keeps deprecated isScoreAuthoritySeat working via capabilities with seatCode fallback', () => {
-    expect(isScoreAuthoritySeat(null)).toBe(false);
-    expect(isScoreAuthoritySeat({ tier: 'super_admin', seatCode: 'SUPER_ADMIN' })).toBe(true);
-    expect(
-      isScoreAuthoritySeat({
-        tier: 'eb_president',
-        seatCode: 'PRES',
-        capabilities: { canApproveScores: true, canLogPrivateScores: false },
-      }),
-    ).toBe(true);
-    expect(
-      isScoreAuthoritySeat({
-        tier: 'eb_secgen',
-        seatCode: 'SecGen',
-        capabilities: { canApproveScores: false, canLogPrivateScores: false },
-      }),
-    ).toBe(false);
-    expect(isScoreAuthoritySeat({ tier: 'eb_secgen', seatCode: 'SecGen' })).toBe(true);
   });
 });

@@ -293,4 +293,81 @@ describe('HTTP & Security Boundaries (app.request)', () => {
     );
     expect(memberUpdateRes.status).toBe(200);
   });
+
+  it('blocks zero-capability GA/coordinator from managed calendar reads while allowing delegated members', async () => {
+    const zeroCapGa: SeatSessionUser = {
+      id: 'u-ga-zero',
+      name: 'Zero Cap GA',
+      email: 'ga-zero@nvmsa.us',
+      seatCode: 'NVMSA-2627-020',
+      seatTitle: 'General Assistant',
+      tier: 'general_assistant',
+      allowedOrgUnits: ['SCOME'],
+      defaultOrgUnitId: 'SCOME',
+      capabilities: getCapabilitiesForTier('general_assistant'),
+    };
+    const zeroCapCoord: SeatSessionUser = {
+      ...zeroCapGa,
+      id: 'u-coord-zero',
+      name: 'Zero Cap Coordinator',
+      tier: 'coordinator',
+      seatTitle: 'Coordinator',
+      capabilities: getCapabilitiesForTier('coordinator'),
+    };
+    const delegatedMember: SeatSessionUser = {
+      ...zeroCapGa,
+      id: 'u-mem-book',
+      name: 'Delegated Member',
+      tier: 'member',
+      seatTitle: 'NVMSA Member',
+      capabilities: {
+        ...getCapabilitiesForTier('member'),
+        canBookSlots: true,
+      },
+    };
+
+    vi.spyOn(authModule, 'createAuth').mockReturnValue({
+      api: {
+        getSession: vi.fn().mockResolvedValue({
+          user: { id: 'u-test', name: 'Test User', email: 'test@nvmsa.us' },
+        }),
+      },
+    } as unknown as ReturnType<typeof authModule.createAuth>);
+
+    const makeMockD1WithSlots = (): D1Database =>
+      ({
+        prepare() {
+          return {
+            bind() {
+              return this;
+            },
+            async raw() {
+              return [];
+            },
+            async all() {
+              return { results: [] };
+            },
+            async first() {
+              return null;
+            },
+          };
+        },
+      }) as unknown as D1Database;
+
+    const env = createMockEnv({ DB: makeMockD1WithSlots() });
+    const reqHeaders = { cookie: 'better-auth.session_token=valid-token' };
+
+    for (const actor of [zeroCapGa, zeroCapCoord]) {
+      vi.spyOn(seatResolverModule, 'resolveSeatUser').mockResolvedValue(actor);
+      const relocRes = await app.request('/api/v1/calendar/relocations', { headers: reqHeaders }, env);
+      expect(relocRes.status, `${actor.tier} should get 403 on /relocations`).toBe(403);
+
+      const histRes = await app.request('/api/v1/calendar/slots/s-1/history', { headers: reqHeaders }, env);
+      expect(histRes.status, `${actor.tier} should get 403 on /slots/:id/history`).toBe(403);
+    }
+
+    vi.spyOn(seatResolverModule, 'resolveSeatUser').mockResolvedValue(delegatedMember);
+    const allowedRelocRes = await app.request('/api/v1/calendar/relocations', { headers: reqHeaders }, env);
+    expect(allowedRelocRes.status).toBe(200);
+  });
 });
