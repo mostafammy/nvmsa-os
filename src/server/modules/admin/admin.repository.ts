@@ -1,14 +1,16 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { type AccentToken } from '@shared/constants';
 import {
   CONFIGURABLE_CAPABILITIES,
   DEFAULT_LC_CONFIG,
   getCapabilitiesForTier,
   VISIBLE_SEAT_TIERS,
-  type AccentToken,
   type ConfigurableCapabilityKey,
+  type MemberRoleTier,
   type VisibleSeatTier,
-} from '@shared/constants';
+} from '@shared/domain/authority';
 import type {
+  AdminMembersQuery,
   AuditLogQuery,
   LcConfig,
   NullableConfigurableCapabilitiesDto,
@@ -21,8 +23,10 @@ import type {
 import type { AppDatabase } from '../../core/db/client';
 import { sessions, users } from '../../core/db/schema';
 import { ConflictError } from '../../core/errors/domain-errors';
+import { scoringMembers, type ScoringMemberRow } from '../scoring/scoring.table';
 import {
   lcConfig,
+  memberCapabilityOverrides,
   officeSeats,
   orgUnits,
   seatAllowedUnits,
@@ -30,6 +34,7 @@ import {
   seatCapabilityOverrides,
   tierCapabilities,
   type LcConfigRow,
+  type MemberCapabilityOverrideRow,
   type NewSeatAuditLogRow,
   type OfficeSeatRow,
   type OrgUnitRow,
@@ -37,10 +42,45 @@ import {
   type TierCapabilitiesRow,
 } from './admin.table';
 
+export interface AdminMemberRecord {
+  id: string;
+  fullName: string;
+  email: string;
+  orgUnitId: string;
+  isActive: boolean;
+  roleTier: MemberRoleTier;
+  updatedAt: string;
+}
+
 export interface SeatOverrideRecord {
   seatCode: string;
   overrides: NullableConfigurableCapabilitiesDto;
   updatedAt: string | null;
+}
+
+export interface MemberOverrideRecord {
+  memberId: string;
+  overrides: NullableConfigurableCapabilitiesDto;
+  updatedAt: string | null;
+}
+
+export interface UpdateMemberRoleAtomicCommand {
+  memberId: string;
+  roleTier: MemberRoleTier;
+  updatedAt: string;
+  audit: NewSeatAuditLogRow;
+}
+
+export interface UpsertMemberOverrideAtomicCommand {
+  memberId: string;
+  overrides: NullableConfigurableCapabilitiesDto;
+  updatedAt: string;
+  audit: NewSeatAuditLogRow;
+}
+
+export interface DeleteMemberOverrideAtomicCommand {
+  memberId: string;
+  audit: NewSeatAuditLogRow;
 }
 
 export interface UpdateSeatAtomicCommand {
@@ -114,6 +154,15 @@ export interface IAdminRepository {
   findSeatOverride(seatCode: string): Promise<SeatOverrideRecord | null>;
   upsertSeatOverrideAtomic(cmd: UpsertSeatOverrideAtomicCommand): Promise<SeatOverrideRecord>;
   deleteSeatOverrideAtomic(cmd: DeleteSeatOverrideAtomicCommand): Promise<void>;
+  listMembersWithAccess(query: AdminMembersQuery): Promise<AdminMemberRecord[]>;
+  findMemberAccessById(memberId: string): Promise<AdminMemberRecord | null>;
+  updateMemberRoleAtomic(cmd: UpdateMemberRoleAtomicCommand): Promise<AdminMemberRecord>;
+  listMemberOverrides(): Promise<MemberOverrideRecord[]>;
+  findMemberOverride(memberId: string): Promise<MemberOverrideRecord | null>;
+  upsertMemberOverrideAtomic(
+    cmd: UpsertMemberOverrideAtomicCommand,
+  ): Promise<MemberOverrideRecord>;
+  deleteMemberOverrideAtomic(cmd: DeleteMemberOverrideAtomicCommand): Promise<void>;
   listGovernanceAuditLogs(query: AuditLogQuery): Promise<SeatGovernanceAuditEntry[]>;
 }
 
@@ -166,6 +215,7 @@ function buildDefaultTierPolicy(tier: VisibleSeatTier): TierPolicyView {
     canBookAnyUnit: base.canBookAnyUnit,
     canMutateAnySlot: base.canMutateAnySlot,
     canBackfillPastDates: base.canBackfillPastDates,
+    canManagePermissions: base.canManagePermissions,
     canManageSeats: base.canManageSeats,
     canManageOrgUnits: base.canManageOrgUnits,
     canManageConfig: base.canManageConfig,
@@ -184,6 +234,7 @@ function mapTierCapabilitiesRow(row: TierCapabilitiesRow): TierPolicyView {
     canBookAnyUnit: row.canBookAnyUnit,
     canMutateAnySlot: row.canMutateAnySlot,
     canBackfillPastDates: row.canBackfillPastDates,
+    canManagePermissions: row.canManagePermissions,
     canManageSeats: row.canManageSeats,
     canManageOrgUnits: row.canManageOrgUnits,
     canManageConfig: row.canManageConfig,
@@ -195,16 +246,68 @@ function mapTierCapabilitiesRow(row: TierCapabilitiesRow): TierPolicyView {
   };
 }
 
-function mapSeatOverrideRow(row: SeatCapabilityOverrideRow): SeatOverrideRecord {
+function mapOverrideColumns(
+  row: SeatCapabilityOverrideRow | MemberCapabilityOverrideRow,
+): NullableConfigurableCapabilitiesDto {
   const overrides: NullableConfigurableCapabilitiesDto = {};
   for (const { key } of CONFIGURABLE_CAPABILITIES) {
     overrides[key] = row[key] ?? null;
   }
+  return overrides;
+}
+
+function extractOverrideColumns(overrides: NullableConfigurableCapabilitiesDto) {
+  return {
+    canBookSlots: overrides.canBookSlots ?? null,
+    canBookAnyUnit: overrides.canBookAnyUnit ?? null,
+    canMutateAnySlot: overrides.canMutateAnySlot ?? null,
+    canBackfillPastDates: overrides.canBackfillPastDates ?? null,
+    canManagePermissions: overrides.canManagePermissions ?? null,
+    canManageSeats: overrides.canManageSeats ?? null,
+    canManageOrgUnits: overrides.canManageOrgUnits ?? null,
+    canManageConfig: overrides.canManageConfig ?? null,
+    canSubmitScoringBatch: overrides.canSubmitScoringBatch ?? null,
+    canApproveScores: overrides.canApproveScores ?? null,
+    canLogPrivateScores: overrides.canLogPrivateScores ?? null,
+    canManageScoringRegistry: overrides.canManageScoringRegistry ?? null,
+  };
+}
+
+function mapSeatOverrideRow(row: SeatCapabilityOverrideRow): SeatOverrideRecord {
   return {
     seatCode: row.seatCode,
-    overrides,
+    overrides: mapOverrideColumns(row),
     updatedAt: row.updatedAt,
   };
+}
+
+function mapMemberOverrideRow(row: MemberCapabilityOverrideRow): MemberOverrideRecord {
+  return {
+    memberId: row.memberId,
+    overrides: mapOverrideColumns(row),
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapMemberAccessRow(row: ScoringMemberRow): AdminMemberRecord {
+  return {
+    id: row.id,
+    fullName: row.fullName,
+    email: row.email,
+    orgUnitId: row.orgUnitId,
+    isActive: row.isActive,
+    roleTier: row.roleTier,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function hasAnyOverrideValue(overrides: NullableConfigurableCapabilitiesDto | undefined): boolean {
+  if (!overrides) return false;
+  return CONFIGURABLE_CAPABILITIES.some(({ key }) => typeof overrides[key] === 'boolean');
+}
+
+function escapeLikePattern(raw: string): string {
+  return raw.toLowerCase().replace(/[\\%_]/g, '\\$&');
 }
 
 function emptyOverrides(): NullableConfigurableCapabilitiesDto {
@@ -459,6 +562,7 @@ export class D1AdminRepository implements IAdminRepository {
           canBookAnyUnit: cmd.next.canBookAnyUnit,
           canMutateAnySlot: cmd.next.canMutateAnySlot,
           canBackfillPastDates: cmd.next.canBackfillPastDates,
+          canManagePermissions: cmd.next.canManagePermissions,
           canManageSeats: cmd.next.canManageSeats,
           canManageOrgUnits: cmd.next.canManageOrgUnits,
           canManageConfig: cmd.next.canManageConfig,
@@ -490,19 +594,10 @@ export class D1AdminRepository implements IAdminRepository {
   }
 
   async upsertSeatOverrideAtomic(cmd: UpsertSeatOverrideAtomicCommand): Promise<SeatOverrideRecord> {
+    const columns = extractOverrideColumns(cmd.overrides);
     const values = {
       seatCode: cmd.seatCode,
-      canBookSlots: cmd.overrides.canBookSlots ?? null,
-      canBookAnyUnit: cmd.overrides.canBookAnyUnit ?? null,
-      canMutateAnySlot: cmd.overrides.canMutateAnySlot ?? null,
-      canBackfillPastDates: cmd.overrides.canBackfillPastDates ?? null,
-      canManageSeats: cmd.overrides.canManageSeats ?? null,
-      canManageOrgUnits: cmd.overrides.canManageOrgUnits ?? null,
-      canManageConfig: cmd.overrides.canManageConfig ?? null,
-      canSubmitScoringBatch: cmd.overrides.canSubmitScoringBatch ?? null,
-      canApproveScores: cmd.overrides.canApproveScores ?? null,
-      canLogPrivateScores: cmd.overrides.canLogPrivateScores ?? null,
-      canManageScoringRegistry: cmd.overrides.canManageScoringRegistry ?? null,
+      ...columns,
       updatedAt: cmd.updatedAt,
     };
 
@@ -512,18 +607,8 @@ export class D1AdminRepository implements IAdminRepository {
       .onConflictDoUpdate({
         target: seatCapabilityOverrides.seatCode,
         set: {
-          canBookSlots: values.canBookSlots,
-          canBookAnyUnit: values.canBookAnyUnit,
-          canMutateAnySlot: values.canMutateAnySlot,
-          canBackfillPastDates: values.canBackfillPastDates,
-          canManageSeats: values.canManageSeats,
-          canManageOrgUnits: values.canManageOrgUnits,
-          canManageConfig: values.canManageConfig,
-          canSubmitScoringBatch: values.canSubmitScoringBatch,
-          canApproveScores: values.canApproveScores,
-          canLogPrivateScores: values.canLogPrivateScores,
-          canManageScoringRegistry: values.canManageScoringRegistry,
-          updatedAt: values.updatedAt,
+          ...columns,
+          updatedAt: cmd.updatedAt,
         },
       });
     const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
@@ -531,7 +616,7 @@ export class D1AdminRepository implements IAdminRepository {
     await this.db.batch([upsertOp, auditOp]);
     return {
       seatCode: cmd.seatCode,
-      overrides: { ...cmd.overrides },
+      overrides: { ...emptyOverrides(), ...cmd.overrides },
       updatedAt: cmd.updatedAt,
     };
   }
@@ -540,6 +625,116 @@ export class D1AdminRepository implements IAdminRepository {
     const deleteOp = this.db
       .delete(seatCapabilityOverrides)
       .where(eq(seatCapabilityOverrides.seatCode, cmd.seatCode));
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+    await this.db.batch([deleteOp, auditOp]);
+  }
+
+  async listMembersWithAccess(query: AdminMembersQuery): Promise<AdminMemberRecord[]> {
+    const conditions = [];
+    if (query.roleTier) {
+      conditions.push(eq(scoringMembers.roleTier, query.roleTier));
+    }
+    const trimmedQuery = query.q?.trim();
+    if (trimmedQuery) {
+      const pattern = `%${escapeLikePattern(trimmedQuery)}%`;
+      conditions.push(
+        or(
+          sql`lower(${scoringMembers.fullName}) like ${pattern} escape '\\'`,
+          sql`lower(${scoringMembers.normalizedName}) like ${pattern} escape '\\'`,
+          sql`lower(${scoringMembers.email}) like ${pattern} escape '\\'`,
+        ),
+      );
+    }
+    if (query.customOnly) {
+      const anyOverrideCondition = or(
+        ...CONFIGURABLE_CAPABILITIES.map(({ key }) => isNotNull(memberCapabilityOverrides[key])),
+      );
+      const customMemberIds = this.db
+        .select({ memberId: memberCapabilityOverrides.memberId })
+        .from(memberCapabilityOverrides)
+        .where(anyOverrideCondition);
+      conditions.push(inArray(scoringMembers.id, customMemberIds));
+    }
+
+    const base = this.db.select().from(scoringMembers);
+    const filtered = conditions.length > 0 ? base.where(and(...conditions)) : base;
+    const ordered = filtered.orderBy(asc(scoringMembers.fullName));
+    const rows = query.limit !== undefined ? await ordered.limit(query.limit) : await ordered;
+    return rows.map(mapMemberAccessRow);
+  }
+
+  async findMemberAccessById(memberId: string): Promise<AdminMemberRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(scoringMembers)
+      .where(eq(scoringMembers.id, memberId))
+      .limit(1);
+    return row ? mapMemberAccessRow(row) : null;
+  }
+
+  async updateMemberRoleAtomic(cmd: UpdateMemberRoleAtomicCommand): Promise<AdminMemberRecord> {
+    const updateOp = this.db
+      .update(scoringMembers)
+      .set({ roleTier: cmd.roleTier, updatedAt: cmd.updatedAt })
+      .where(eq(scoringMembers.id, cmd.memberId));
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+    await this.db.batch([updateOp, auditOp]);
+
+    const updated = await this.findMemberAccessById(cmd.memberId);
+    if (!updated) {
+      throw new Error(`Member ${cmd.memberId} vanished after role update`);
+    }
+    return updated;
+  }
+
+  async listMemberOverrides(): Promise<MemberOverrideRecord[]> {
+    const rows = await this.db.select().from(memberCapabilityOverrides);
+    return rows.map(mapMemberOverrideRow);
+  }
+
+  async findMemberOverride(memberId: string): Promise<MemberOverrideRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(memberCapabilityOverrides)
+      .where(eq(memberCapabilityOverrides.memberId, memberId))
+      .limit(1);
+    return row ? mapMemberOverrideRow(row) : null;
+  }
+
+  async upsertMemberOverrideAtomic(
+    cmd: UpsertMemberOverrideAtomicCommand,
+  ): Promise<MemberOverrideRecord> {
+    const columns = extractOverrideColumns(cmd.overrides);
+    const values = {
+      memberId: cmd.memberId,
+      ...columns,
+      updatedAt: cmd.updatedAt,
+    };
+
+    const upsertOp = this.db
+      .insert(memberCapabilityOverrides)
+      .values(values)
+      .onConflictDoUpdate({
+        target: memberCapabilityOverrides.memberId,
+        set: {
+          ...columns,
+          updatedAt: cmd.updatedAt,
+        },
+      });
+    const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
+    await this.db.batch([upsertOp, auditOp]);
+
+    return {
+      memberId: cmd.memberId,
+      overrides: { ...emptyOverrides(), ...cmd.overrides },
+      updatedAt: cmd.updatedAt,
+    };
+  }
+
+  async deleteMemberOverrideAtomic(cmd: DeleteMemberOverrideAtomicCommand): Promise<void> {
+    const deleteOp = this.db
+      .delete(memberCapabilityOverrides)
+      .where(eq(memberCapabilityOverrides.memberId, cmd.memberId));
     const auditOp = this.db.insert(seatAuditLogs).values(cmd.audit);
     await this.db.batch([deleteOp, auditOp]);
   }
@@ -577,6 +772,8 @@ export class InMemoryAdminRepository implements IAdminRepository {
   private readonly seatsMap = new Map<string, OfficeSeatView>();
   private readonly tierPoliciesMap = new Map<VisibleSeatTier, TierPolicyView>();
   private readonly seatOverridesMap = new Map<string, SeatOverrideRecord>();
+  private readonly membersMap = new Map<string, AdminMemberRecord>();
+  private readonly memberOverridesMap = new Map<string, MemberOverrideRecord>();
   private lcConfigState: LcConfig = {
     id: 'default',
     ...DEFAULT_LC_CONFIG,
@@ -585,12 +782,19 @@ export class InMemoryAdminRepository implements IAdminRepository {
   readonly auditLogs: NewSeatAuditLogRow[] = [];
   readonly activeSessionsByEmail = new Map<string, string[]>();
 
-  constructor(seedUnits: OrgUnit[] = [], seedSeats: OfficeSeatView[] = []) {
+  constructor(
+    seedUnits: OrgUnit[] = [],
+    seedSeats: OfficeSeatView[] = [],
+    seedMembers: AdminMemberRecord[] = [],
+  ) {
     for (const unit of seedUnits) {
       this.unitsMap.set(unit.id, { ...unit });
     }
     for (const seat of seedSeats) {
       this.seatsMap.set(seat.seatCode, { ...seat, allowedOrgUnits: [...seat.allowedOrgUnits] });
+    }
+    for (const member of seedMembers) {
+      this.membersMap.set(member.id, { ...member });
     }
     for (const tier of VISIBLE_SEAT_TIERS) {
       this.tierPoliciesMap.set(tier, buildDefaultTierPolicy(tier));
@@ -771,6 +975,91 @@ export class InMemoryAdminRepository implements IAdminRepository {
 
   async deleteSeatOverrideAtomic(cmd: DeleteSeatOverrideAtomicCommand): Promise<void> {
     this.seatOverridesMap.delete(cmd.seatCode);
+    this.auditLogs.push({ ...cmd.audit });
+  }
+
+  async listMembersWithAccess(query: AdminMembersQuery): Promise<AdminMemberRecord[]> {
+    const trimmedQuery = query.q?.trim().toLowerCase();
+    const filtered = [...this.membersMap.values()]
+      .filter((member) => {
+        if (query.roleTier && member.roleTier !== query.roleTier) {
+          return false;
+        }
+        if (trimmedQuery) {
+          const matchesName = member.fullName.toLowerCase().includes(trimmedQuery);
+          const matchesEmail = member.email.toLowerCase().includes(trimmedQuery);
+          if (!matchesName && !matchesEmail) return false;
+        }
+        if (query.customOnly) {
+          const ovr = this.memberOverridesMap.get(member.id);
+          if (!hasAnyOverrideValue(ovr?.overrides)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+
+    const sliced = query.limit !== undefined ? filtered.slice(0, query.limit) : filtered;
+    return sliced.map((member) => ({ ...member }));
+  }
+
+  async findMemberAccessById(memberId: string): Promise<AdminMemberRecord | null> {
+    const found = this.membersMap.get(memberId);
+    return found ? { ...found } : null;
+  }
+
+  async updateMemberRoleAtomic(cmd: UpdateMemberRoleAtomicCommand): Promise<AdminMemberRecord> {
+    const current = this.membersMap.get(cmd.memberId);
+    if (!current) {
+      throw new Error(`Member ${cmd.memberId} not found`);
+    }
+    const updated: AdminMemberRecord = {
+      ...current,
+      roleTier: cmd.roleTier,
+      updatedAt: cmd.updatedAt,
+    };
+    this.membersMap.set(cmd.memberId, updated);
+    this.auditLogs.push({ ...cmd.audit });
+    return { ...updated };
+  }
+
+  async listMemberOverrides(): Promise<MemberOverrideRecord[]> {
+    return [...this.memberOverridesMap.values()].map((entry) => ({
+      memberId: entry.memberId,
+      overrides: { ...entry.overrides },
+      updatedAt: entry.updatedAt,
+    }));
+  }
+
+  async findMemberOverride(memberId: string): Promise<MemberOverrideRecord | null> {
+    const found = this.memberOverridesMap.get(memberId);
+    return found
+      ? {
+          memberId: found.memberId,
+          overrides: { ...found.overrides },
+          updatedAt: found.updatedAt,
+        }
+      : null;
+  }
+
+  async upsertMemberOverrideAtomic(
+    cmd: UpsertMemberOverrideAtomicCommand,
+  ): Promise<MemberOverrideRecord> {
+    const saved: MemberOverrideRecord = {
+      memberId: cmd.memberId,
+      overrides: { ...emptyOverrides(), ...cmd.overrides },
+      updatedAt: cmd.updatedAt,
+    };
+    this.memberOverridesMap.set(cmd.memberId, saved);
+    this.auditLogs.push({ ...cmd.audit });
+    return {
+      memberId: saved.memberId,
+      overrides: { ...saved.overrides },
+      updatedAt: saved.updatedAt,
+    };
+  }
+
+  async deleteMemberOverrideAtomic(cmd: DeleteMemberOverrideAtomicCommand): Promise<void> {
+    this.memberOverridesMap.delete(cmd.memberId);
     this.auditLogs.push({ ...cmd.audit });
   }
 
