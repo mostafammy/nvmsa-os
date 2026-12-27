@@ -1253,7 +1253,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                           type="button"
                           onClick={clearPinnedMember}
                           aria-label="Remove pinned member context"
-                          className="press -me-1 ms-0.5 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-white/[0.1] hover:text-ink"
+                          className="press inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-white/[0.08] hover:text-ink"
                         >
                           <X className="h-3 w-3" aria-hidden="true" />
                         </button>
