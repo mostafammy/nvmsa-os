@@ -235,9 +235,81 @@ export const AssistantUiArtifactSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+export const MAX_ATTACHED_CONTEXTS = 5;
+
+export const AssistantContextKindSchema = z.enum(['member', 'rule', 'unit']);
+
+export const AssistantContextMatchFieldSchema = z.enum([
+  'id',
+  'email',
+  'name',
+  'alias',
+  'code',
+  'category',
+  'pillar',
+  'unit',
+]);
+
+export const AssistantContextItemMetaSchema = z.object({
+  orgUnitId: z.string().trim().max(32).optional(),
+  ruleCode: z.string().trim().max(80).optional(),
+  pillar: z.enum(SCORING_PILLARS).optional(),
+  pointsX100: z.number().int().optional(),
+  membershipStatus: z.string().trim().max(32).optional(),
+});
+
+export const AssistantContextItemSchema = z.object({
+  kind: AssistantContextKindSchema,
+  id: z.string().trim().min(1).max(128),
+  label: z.string().trim().min(1).max(160),
+  subtitle: z.string().trim().max(200).optional(),
+  badge: z.string().trim().max(40).optional(),
+  meta: AssistantContextItemMetaSchema.optional(),
+});
+
+export const AssistantContextSearchHitSchema = z.object({
+  item: AssistantContextItemSchema,
+  score: z.number().min(0).max(1),
+  matchedField: AssistantContextMatchFieldSchema,
+});
+
+const parseContextKindsQuery = (raw: unknown): unknown => {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+
+  const tokens = (Array.isArray(raw) ? raw : [raw])
+    .flatMap((entry) => (typeof entry === 'string' ? entry.split(',') : [entry]))
+    .map((entry) => (typeof entry === 'string' ? entry.trim() : entry))
+    .filter((entry) => entry !== '');
+
+  if (tokens.length === 0) {
+    return undefined;
+  }
+
+  return Array.from(new Set(tokens));
+};
+
+export const AssistantContextSearchQuerySchema = z.object({
+  q: z.string().trim().max(80).default(''),
+  kinds: z.preprocess(parseContextKindsQuery, z.array(AssistantContextKindSchema).optional()),
+  limit: z.coerce.number().int().min(1).max(20).default(12),
+});
+
+export const AssistantContextSearchResponseSchema = z.object({
+  query: z.string(),
+  items: z.array(AssistantContextSearchHitSchema),
+  countsByKind: z.object({
+    member: z.number().int().nonnegative(),
+    rule: z.number().int().nonnegative(),
+    unit: z.number().int().nonnegative(),
+  }),
+});
+
 export const AssistantUiContextSchema = z.object({
   activeRoute: z.string().trim().max(120).optional(),
   viewingMemberId: z.string().trim().max(32).optional(),
+  attachedContexts: z.array(AssistantContextItemSchema).max(MAX_ATTACHED_CONTEXTS).optional(),
 });
 
 export const AssistantChatInputSchema = z.object({
