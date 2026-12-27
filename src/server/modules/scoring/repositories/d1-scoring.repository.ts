@@ -1630,4 +1630,78 @@ export class D1ScoringRepository implements IScoringRepository {
       )
       .orderBy(asc(scoreChangeEvents.createdAt), asc(scoreChangeEvents.id));
   }
+
+  async insertAuditLog(audit: ScoringAuditLogRow): Promise<void> {
+    await this.db.insert(scoringAuditLogs).values(audit);
+  }
+
+  async listExportPeriods(): Promise<string[]> {
+    const [summaryRows, ledgerRows] = await Promise.all([
+      this.db
+        .selectDistinct({ period: memberScoreSummaries.scoringPeriod })
+        .from(memberScoreSummaries),
+      this.db.selectDistinct({ period: scoreLedger.scoringPeriod }).from(scoreLedger),
+    ]);
+    const periods = new Set<string>();
+    for (const r of summaryRows) {
+      if (r.period) periods.add(r.period);
+    }
+    for (const r of ledgerRows) {
+      if (r.period) periods.add(r.period);
+    }
+    return [...periods].sort((a, b) => b.localeCompare(a));
+  }
+
+  async listAllRules(): Promise<ScoringRuleRow[]> {
+    return this.db
+      .select()
+      .from(scoringRules)
+      .orderBy(asc(scoringRules.pillar), asc(scoringRules.ruleCode));
+  }
+
+  async listEventsForExport(period?: string): Promise<ScoringEventRow[]> {
+    const base = this.db.select().from(scoringEvents);
+    const filtered = period ? base.where(eq(scoringEvents.scoringPeriod, period)) : base;
+    return filtered.orderBy(desc(scoringEvents.eventDate), desc(scoringEvents.createdAt));
+  }
+
+  async listSummariesForExport(period?: string): Promise<MemberScoreSummaryRow[]> {
+    const base = this.db.select().from(memberScoreSummaries);
+    const filtered = period
+      ? base.where(eq(memberScoreSummaries.scoringPeriod, period))
+      : base;
+    return filtered;
+  }
+
+  async listFullLedgerForExport(period?: string): Promise<EnrichedMemberLedgerRow[]> {
+    const base = this.db
+      .select({
+        ledger: scoreLedger,
+        eventTitle: scoringEvents.title,
+        ruleCode: scoringRules.ruleCode,
+        category: scoringRules.category,
+        roleName: scoringRules.roleName,
+        level: scoringRules.level,
+        memberName: scoringMembers.fullName,
+        memberOrgUnitId: scoringMembers.orgUnitId,
+      })
+      .from(scoreLedger)
+      .innerJoin(scoringRules, eq(scoreLedger.ruleId, scoringRules.id))
+      .innerJoin(scoringMembers, eq(scoreLedger.memberId, scoringMembers.id))
+      .leftJoin(scoringEvents, eq(scoreLedger.eventId, scoringEvents.id));
+
+    const filtered = period ? base.where(eq(scoreLedger.scoringPeriod, period)) : base;
+    const rows = await filtered.orderBy(desc(scoreLedger.createdAt));
+
+    return rows.map((r) => ({
+      ...r.ledger,
+      eventTitle: r.eventTitle,
+      ruleCode: r.ruleCode,
+      category: r.category,
+      roleName: r.roleName,
+      level: r.level,
+      memberName: r.memberName,
+      memberOrgUnitId: r.memberOrgUnitId,
+    }));
+  }
 }

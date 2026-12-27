@@ -7,7 +7,6 @@ import {
   ApproveEventBatchInputSchema,
   AwardStreakInputSchema,
   DirectLedgerEntryInputSchema,
-  ExportCsvQuerySchema,
   ImportMembersInputSchema,
   IngestAnalyzeJsonInputSchema,
   IngestCommitInputSchema,
@@ -18,6 +17,7 @@ import {
   ReverseLedgerEntryInputSchema,
   ReviewClaimInputSchema,
   ScoreAuditQuerySchema,
+  ScoringExportQuerySchema,
   ScoringPeriodQuerySchema,
   SubmitClaimInputSchema,
   SubmitEventBatchInputSchema,
@@ -40,6 +40,7 @@ import {
   type ExtractionInput,
 } from './ingestion';
 import { defaultScoringPolicy } from './scoring.policy';
+import { ScoringExportService } from './export';
 import { D1ScoringRepository } from './repositories/d1-scoring.repository';
 import { ScoringApprovalService } from './services/scoring-approval.service';
 import { ScoringAuditService } from './services/scoring-audit.service';
@@ -58,6 +59,7 @@ function createScoringServices(d1: D1Database) {
     discipline,
     query: new ScoringQueryService(repo, repo, repo, repo, defaultScoringPolicy),
     registry: new ScoringRegistryService(repo, repo, defaultScoringPolicy),
+    exportService: new ScoringExportService(repo, repo, repo, defaultScoringPolicy),
   };
 }
 
@@ -503,17 +505,38 @@ export const scoringRoutes = new Hono<AppEnv>()
     },
   )
   .get(
+    '/admin/export/periods',
+    requireCapability('canManageScoringRegistry'),
+    async (c) => {
+      const { exportService } = createScoringServices(c.env.DB);
+      const result = await exportService.listAvailablePeriods(c.get('user'));
+      c.header('Cache-Control', 'private, no-store');
+      return c.json(result);
+    },
+  )
+  .get(
     '/admin/export',
     requireCapability('canManageScoringRegistry'),
-    zValidator('query', ExportCsvQuerySchema),
+    zValidator('query', ScoringExportQuerySchema),
     async (c) => {
-      const { query } = createScoringServices(c.env.DB);
-      const { filename, csv } = await query.exportCsv(c.req.valid('query'), c.get('user'));
-      return new Response(csv, {
+      const { exportService } = createScoringServices(c.env.DB);
+      const artifact = await exportService.exportData(
+        c.req.valid('query'),
+        c.get('user'),
+        c.get('requestId'),
+      );
+      const responseBody =
+        typeof artifact.body === 'string'
+          ? artifact.body
+          : (artifact.body.buffer.slice(
+              artifact.body.byteOffset,
+              artifact.body.byteOffset + artifact.body.byteLength,
+            ) as ArrayBuffer);
+      return new Response(responseBody, {
         status: 200,
         headers: {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Content-Type': artifact.contentType,
+          'Content-Disposition': `attachment; filename="${artifact.filename}"`,
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'private, no-store',
         },

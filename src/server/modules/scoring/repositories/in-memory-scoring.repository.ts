@@ -838,4 +838,47 @@ export class InMemoryScoringRepository implements IScoringRepository {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
       .map((ev) => ({ ...ev }));
   }
+
+  async insertAuditLog(audit: ScoringAuditLogRow): Promise<void> {
+    this.auditLogs.push({ ...audit });
+  }
+
+  async listExportPeriods(): Promise<string[]> {
+    const periods = new Set<string>();
+    for (const s of this.summariesMap.values()) {
+      if (s.scoringPeriod) periods.add(s.scoringPeriod);
+    }
+    for (const l of this.ledgerMap.values()) {
+      if (l.scoringPeriod) periods.add(l.scoringPeriod);
+    }
+    return [...periods].sort((a, b) => b.localeCompare(a));
+  }
+
+  async listAllRules(): Promise<ScoringRuleRow[]> {
+    return [...this.rulesMap.values()]
+      .sort((a, b) => a.pillar.localeCompare(b.pillar) || a.ruleCode.localeCompare(b.ruleCode))
+      .map((r) => ({ ...r }));
+  }
+
+  async listEventsForExport(period?: string): Promise<ScoringEventRow[]> {
+    return [...this.eventsMap.values()]
+      .filter((e) => (period ? e.scoringPeriod === period : true))
+      .sort(
+        (a, b) => b.eventDate.localeCompare(a.eventDate) || b.createdAt.localeCompare(a.createdAt),
+      )
+      .map((e) => ({ ...e }));
+  }
+
+  async listSummariesForExport(period?: string): Promise<MemberScoreSummaryRow[]> {
+    return [...this.summariesMap.values()]
+      .filter((s) => (period ? s.scoringPeriod === period : true))
+      .map((s) => ({ ...s }));
+  }
+
+  async listFullLedgerForExport(period?: string): Promise<EnrichedMemberLedgerRow[]> {
+    return [...this.ledgerMap.values()]
+      .filter((l) => (period ? l.scoringPeriod === period : true))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((l) => this.enrichWithMember(l));
+  }
 }

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Languages, RefreshCw } from 'lucide-react';
+import { Download, Languages, RefreshCw } from 'lucide-react';
 import type { IngestAnalyzeResponse, ScoringMemberView } from '@shared/types';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
@@ -25,6 +25,12 @@ const LazyMemberRegistryEditSheet = lazy(() =>
   })),
 );
 
+const LazyScoringExportModal = lazy(() =>
+  import('../components/ScoringExportModal').then((m) => ({
+    default: m.ScoringExportModal,
+  })),
+);
+
 export function ScoringRegistryView() {
   const { user } = useSession();
   const { pushToast } = useToast();
@@ -34,6 +40,9 @@ export function ScoringRegistryView() {
   const [editingMember, setEditingMember] = useState<ScoringMemberView | null>(null);
   const [editOriginEl, setEditOriginEl] = useState<HTMLElement | null>(null);
   const [hasEditOpened, setHasEditOpened] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [hasExportOpened, setHasExportOpened] = useState(false);
+  const [exportOrigin, setExportOrigin] = useState<HTMLElement | null>(null);
 
   const registryQuery = useQuery({
     queryKey: scoringKeys.registry(userId),
@@ -95,6 +104,18 @@ export function ScoringRegistryView() {
             <Button
               variant="secondary"
               size="sm"
+              onClick={(e) => {
+                setExportOrigin(e.currentTarget);
+                setHasExportOpened(true);
+                setExportOpen(true);
+              }}
+            >
+              <Download className="h-4 w-4" />
+              Export Data
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={aliasAuditMutation.isPending}
               onClick={() => aliasAuditMutation.mutate()}
             >
@@ -144,6 +165,16 @@ export function ScoringRegistryView() {
             member={editingMember}
             originElement={editOriginEl}
             onClose={handleCloseEdit}
+          />
+        </Suspense>
+      )}
+
+      {(exportOpen || hasExportOpened) && (
+        <Suspense fallback={null}>
+          <LazyScoringExportModal
+            open={exportOpen}
+            onClose={() => setExportOpen(false)}
+            originElement={exportOrigin}
           />
         </Suspense>
       )}

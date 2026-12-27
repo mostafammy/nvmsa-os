@@ -208,6 +208,25 @@ export const ExportCsvQuerySchema = z.object({
   period: z.string().trim().min(2).max(32).optional(),
 });
 
+export const ScoringExportScopeSchema = z.enum(['standard', 'full']);
+export const ScoringExportFormatSchema = z.enum(['xlsx', 'csv', 'json']);
+export const ScoringExportTableSchema = z.enum(['leaderboard', 'members', 'ledger']);
+
+export const ScoringExportQuerySchema = z.object({
+  scope: ScoringExportScopeSchema.optional(),
+  format: ScoringExportFormatSchema.optional(),
+  table: ScoringExportTableSchema.optional(),
+  period: z.string().trim().min(2).max(32).optional(),
+  orgUnitId: z.string().trim().toUpperCase().min(2).max(32).optional(),
+  // Legacy backwards-compatible param:
+  type: z.enum(['leaderboard', 'ledger']).optional(),
+});
+
+export const ScoringExportPeriodsResponseSchema = z.object({
+  activePeriod: z.string(),
+  periods: z.array(z.string()),
+});
+
 export const PublicLedgerEntryViewSchema = z.object({
   id: z.string(),
   eventId: z.string().nullable(),

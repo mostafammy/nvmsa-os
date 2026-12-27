@@ -90,6 +90,11 @@ import type {
   EventLedgerOverrideInputSchema,
   EventOverrideActionSchema,
   ExportCsvQuerySchema,
+  ScoringExportScopeSchema,
+  ScoringExportFormatSchema,
+  ScoringExportTableSchema,
+  ScoringExportQuerySchema,
+  ScoringExportPeriodsResponseSchema,
   ImportMemberRowSchema,
   ImportMembersInputSchema,
   ImportMembersResultSchema,
@@ -190,6 +195,11 @@ export type AwardStreakInput = z.infer<typeof AwardStreakInputSchema>;
 export type MemberSearchQuery = z.infer<typeof MemberSearchQuerySchema>;
 export type LeaderboardQuery = z.infer<typeof LeaderboardQuerySchema>;
 export type ExportCsvQuery = z.infer<typeof ExportCsvQuerySchema>;
+export type ScoringExportScope = z.infer<typeof ScoringExportScopeSchema>;
+export type ScoringExportFormat = z.infer<typeof ScoringExportFormatSchema>;
+export type ScoringExportTable = z.infer<typeof ScoringExportTableSchema>;
+export type ScoringExportQuery = z.infer<typeof ScoringExportQuerySchema>;
+export type ScoringExportPeriodsResponse = z.infer<typeof ScoringExportPeriodsResponseSchema>;
 export type PublicLedgerEntryView = z.infer<typeof PublicLedgerEntryViewSchema>;
 export type PillarTotalsView = z.infer<typeof PillarTotalsViewSchema>;
 export type MemberScorecardResponse = z.infer<typeof MemberScorecardResponseSchema>;

@@ -230,6 +230,7 @@ export interface IScoringWriteRepository extends IIdempotencyStore {
     nowIso: string,
     audit: ScoringAuditLogRow,
   ): Promise<ReconcileSummariesResult>;
+  insertAuditLog(audit: ScoringAuditLogRow): Promise<void>;
 }
 
 export interface IScoringReadRepository {
@@ -253,6 +254,11 @@ export interface IScoringReadRepository {
   listPendingClaims(period?: string): Promise<EnrichedMemberLedgerRow[]>;
   listApprovedEntriesForPeriod(period: string): Promise<EnrichedMemberLedgerRow[]>;
   listFullLedgerForPeriod(period: string): Promise<EnrichedMemberLedgerRow[]>;
+  listExportPeriods(): Promise<string[]>;
+  listAllRules(): Promise<ScoringRuleRow[]>;
+  listEventsForExport(period?: string): Promise<ScoringEventRow[]>;
+  listSummariesForExport(period?: string): Promise<MemberScoreSummaryRow[]>;
+  listFullLedgerForExport(period?: string): Promise<EnrichedMemberLedgerRow[]>;
   listExistingStreakMilestoneKeys(period: string): Promise<ReadonlySet<string>>;
   getMemberSummary(
     memberId: string,
