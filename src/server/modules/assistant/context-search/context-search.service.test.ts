@@ -268,6 +268,37 @@ describe('ContextSearchService', () => {
     expect(response.countsByKind).toEqual({ member: 142, rule: 38, unit: 0 });
   });
 
+  it('paginates cleanly via offset and reports hasMore without duplicates', async () => {
+    const memberHits = Array.from({ length: 10 }, (_, idx) =>
+      makeHit('member', `M-${idx + 1}`, `Member ${idx + 1}`, 0.99 - idx * 0.01),
+    );
+    const service = new ContextSearchService([
+      {
+        kind: 'member',
+        canSearch: () => true,
+        search: async (_q, _actor, limit) => memberHits.slice(0, limit),
+        searchWithTotal: async (_q, _actor, limit) => ({
+          hits: memberHits.slice(0, limit),
+          total: memberHits.length,
+        }),
+      },
+    ]);
+
+    const page1 = await service.search({ q: '', limit: 4, offset: 0 }, SECGEN_ACTOR);
+    const page2 = await service.search({ q: '', limit: 4, offset: 4 }, SECGEN_ACTOR);
+    const page3 = await service.search({ q: '', limit: 4, offset: 8 }, SECGEN_ACTOR);
+
+    expect(page1.items.map((h) => h.item.id)).toEqual(['M-1', 'M-2', 'M-3', 'M-4']);
+    expect(page1.hasMore).toBe(true);
+
+    expect(page2.items.map((h) => h.item.id)).toEqual(['M-5', 'M-6', 'M-7', 'M-8']);
+    expect(page2.hasMore).toBe(true);
+
+    expect(page3.items.map((h) => h.item.id)).toEqual(['M-9', 'M-10']);
+    expect(page3.hasMore).toBe(false);
+    expect(page3.countsByKind).toEqual({ member: 10, rule: 0, unit: 0 });
+  });
+
   it('still returns results from healthy providers when one provider rejects', async () => {
     const service = new ContextSearchService([
       {

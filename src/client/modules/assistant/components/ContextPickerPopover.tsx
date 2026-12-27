@@ -290,6 +290,22 @@ export function ContextPickerPopover({
     }
   };
 
+  const listboxRef = useRef<HTMLDivElement>(null);
+
+  const handleListScroll = () => {
+    const el = listboxRef.current;
+    if (!el || !searchQuery.hasNextPage || searchQuery.isFetchingNextPage) return;
+    const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (remaining < 80) {
+      void searchQuery.fetchNextPage();
+    }
+  };
+
+  useEffect(() => {
+    if (!open || !listboxRef.current) return;
+    listboxRef.current.scrollTop = 0;
+  }, [open, activeKind, query]);
+
   const totalCount = countsByKind
     ? countsByKind.member + countsByKind.rule + countsByKind.unit
     : undefined;
@@ -384,7 +400,11 @@ export function ContextPickerPopover({
                 className="font-mono text-[12px] text-muted"
                 style={{ fontSize: '11px' }}
               >
-                {searchQuery.isFetching ? 'Updating…' : `${visibleItems.length} shown`}
+                {searchQuery.isFetching && !searchQuery.isFetchingNextPage
+                  ? 'Updating…'
+                  : totalCount !== undefined && visibleItems.length < totalCount
+                    ? `${visibleItems.length} of ${totalCount}`
+                    : `${visibleItems.length} shown`}
               </span>
             </div>
           )}
@@ -494,10 +514,12 @@ export function ContextPickerPopover({
             </p>
           ) : (
             <div
+              ref={listboxRef}
               id={listboxId}
               role="listbox"
               aria-label="Matching context items"
               aria-busy={searchQuery.isFetching}
+              onScroll={handleListScroll}
               className="space-y-1"
               style={{
                 maxHeight: '264px',
@@ -581,6 +603,16 @@ export function ContextPickerPopover({
                 );
               })}
             </div>
+          )}
+
+          {searchQuery.isFetchingNextPage && (
+            <p
+              role="status"
+              className="text-[12px] text-muted"
+              style={{ textAlign: 'center', fontSize: '11px', paddingTop: '0.35rem' }}
+            >
+              Loading more…
+            </p>
           )}
 
           <div

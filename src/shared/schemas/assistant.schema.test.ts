@@ -57,6 +57,7 @@ describe('AssistantContextSearchQuerySchema', () => {
       q: '',
       kinds: undefined,
       limit: 12,
+      offset: 0,
     });
   });
 
@@ -70,6 +71,7 @@ describe('AssistantContextSearchQuerySchema', () => {
       q: 'ahmed',
       kinds: ['member', 'unit'],
       limit: 15,
+      offset: 0,
     });
   });
 

@@ -65,11 +65,12 @@ export class ContextSearchService {
   constructor(private readonly providers: readonly ContextSearchProvider[]) {}
 
   async search(
-    query: AssistantContextSearchQuery,
+    query: Omit<AssistantContextSearchQuery, 'offset'> & { offset?: number },
     actor: SeatSessionUser,
   ): Promise<AssistantContextSearchResponse> {
     const normalizedQuery = query.q.trim();
     const limit = Math.max(0, query.limit);
+    const offset = Math.max(0, query.offset ?? 0);
     const countsByKind: Record<AssistantContextKind, number> = {
       member: 0,
       rule: 0,
@@ -77,7 +78,7 @@ export class ContextSearchService {
     };
 
     if (limit === 0) {
-      return { query: normalizedQuery, items: [], countsByKind };
+      return { query: normalizedQuery, items: [], countsByKind, hasMore: false };
     }
 
     const requestedKinds = query.kinds ? new Set(query.kinds) : null;
@@ -88,15 +89,16 @@ export class ContextSearchService {
     );
 
     if (activeProviders.length === 0) {
-      return { query: normalizedQuery, items: [], countsByKind };
+      return { query: normalizedQuery, items: [], countsByKind, hasMore: false };
     }
 
+    const windowLimit = offset + limit;
     const settled = await Promise.allSettled(
       activeProviders.map(async (provider) => {
         const result = provider.searchWithTotal
-          ? await provider.searchWithTotal(normalizedQuery, actor, limit)
+          ? await provider.searchWithTotal(normalizedQuery, actor, windowLimit)
           : await provider
-              .search(normalizedQuery, actor, limit)
+              .search(normalizedQuery, actor, windowLimit)
               .then((hits) => ({ hits, total: hits.length }));
         return { kind: provider.kind, ...result };
       }),
@@ -112,12 +114,17 @@ export class ContextSearchService {
       countsByKind[kind] += total;
     }
 
-    const items = mergeBalancedHits(hitsByKind, limit);
+    const merged = mergeBalancedHits(hitsByKind, windowLimit);
+    const items = merged.slice(offset, windowLimit);
+    const totalAvailable =
+      countsByKind.member + countsByKind.rule + countsByKind.unit;
+    const hasMore = offset + items.length < totalAvailable;
 
     return {
       query: normalizedQuery,
       items,
       countsByKind,
+      hasMore,
     };
   }
 }

@@ -113,6 +113,7 @@ export async function searchAssistantContext(params: {
   q: string;
   kinds?: readonly AssistantContextKind[];
   limit?: number;
+  offset?: number;
   signal?: AbortSignal;
 }): Promise<AssistantContextSearchResponse> {
   const search = new URLSearchParams();
@@ -122,6 +123,9 @@ export async function searchAssistantContext(params: {
   }
   if (params.limit !== undefined) {
     search.set('limit', String(params.limit));
+  }
+  if (params.offset !== undefined && params.offset > 0) {
+    search.set('offset', String(params.offset));
   }
 
   const res = await fetch(`/api/v1/assistant/context/search?${search.toString()}`, {

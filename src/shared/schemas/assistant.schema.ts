@@ -298,6 +298,7 @@ export const AssistantContextSearchQuerySchema = z.object({
   q: z.string().trim().max(80).default(''),
   kinds: z.preprocess(parseContextKindsQuery, z.array(AssistantContextKindSchema).optional()),
   limit: z.coerce.number().int().min(1).max(20).default(12),
+  offset: z.coerce.number().int().min(0).max(500).default(0),
 });
 
 export const AssistantContextSearchResponseSchema = z.object({
@@ -308,6 +309,7 @@ export const AssistantContextSearchResponseSchema = z.object({
     rule: z.number().int().nonnegative(),
     unit: z.number().int().nonnegative(),
   }),
+  hasMore: z.boolean().optional(),
 });
 
 export const AssistantUiContextSchema = z.object({
