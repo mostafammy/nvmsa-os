@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, Mail } from 'lucide-react';
 import {
   CANONICAL_ORG_UNITS,
+  getOrgUnitBadgeClass,
   INELIGIBLE_MEMBERSHIP_STATUSES,
   MEMBERSHIP_STATUSES,
   type MembershipStatus,
@@ -136,7 +137,9 @@ export function MemberRegistryEditSheet({
       {member && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge>{member.orgUnitId}</Badge>
+            <Badge className={getOrgUnitBadgeClass(member.orgUnitId)}>
+              {member.orgUnitId}
+            </Badge>
             <Badge>{member.membershipStatus}</Badge>
             <Badge
               className={

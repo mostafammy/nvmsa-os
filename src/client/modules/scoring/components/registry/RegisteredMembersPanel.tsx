@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, Search, X } from 'lucide-react';
+import { getOrgUnitBadgeClass } from '@shared/constants';
 import { hasBilingualAliasCoverage, normalizeArabic } from '@shared/domain/scoring';
 import type { ScoringMemberView } from '@shared/types';
 import { Badge } from '../../../../ui/Badge';
@@ -227,7 +228,9 @@ export function RegisteredMembersPanel({
                     <span className="font-medium text-ink" dir="auto">
                       {member.fullName}
                     </span>
-                    <Badge>{member.orgUnitId}</Badge>
+                    <Badge className={getOrgUnitBadgeClass(member.orgUnitId)}>
+                      {member.orgUnitId}
+                    </Badge>
                     <Badge>{member.membershipStatus}</Badge>
                     {missingAlias && (
                       <Badge className="border-brand-glow/30 bg-brand-soft text-brand-text">

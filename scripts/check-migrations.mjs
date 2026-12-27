@@ -7,6 +7,7 @@ const scoringSchema = readFileSync(join(process.cwd(), 'drizzle', '0003_scoring_
 const scoringSeed = readFileSync(join(process.cwd(), 'drizzle', '0004_seed_scoring_rules_2627.sql'), 'utf8');
 const assistantSchema = readFileSync(join(process.cwd(), 'drizzle', '0005_scoring_audit_and_assistant.sql'), 'utf8');
 const memberAliasesSchema = readFileSync(join(process.cwd(), 'drizzle', '0006_member_search_aliases.sql'), 'utf8');
+const committeeColorsMigration = readFileSync(join(process.cwd(), 'drizzle', '0007_official_committee_colors.sql'), 'utf8');
 
 const EXPECTED_UNITS = [
   'SCOPH',
@@ -109,6 +110,19 @@ for (const marker of [
 
 if (!memberAliasesSchema.includes('search_aliases_json')) {
   errors.push('Missing search_aliases_json column in 0006_member_search_aliases.sql');
+}
+
+for (const [unit, token] of [
+  ['SCOPH', 'orange'],
+  ['SCORP', 'green'],
+  ['SCOME', 'slate'],
+  ['SCORA', 'red'],
+  ['SCOPE', 'sky'],
+  ['SCORE', 'blue'],
+]) {
+  if (!committeeColorsMigration.includes(`accent_token = '${token}'`) || !committeeColorsMigration.includes(`WHERE id = '${unit}'`)) {
+    errors.push(`Missing official IFMSA color mapping in 0007_official_committee_colors.sql: ${unit} -> ${token}`);
+  }
 }
 
 if (errors.length > 0) {

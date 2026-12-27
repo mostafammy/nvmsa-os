@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { isScoreAuthoritySeat, type ScoringPillar } from '@shared/constants';
+import { getOrgUnitBadgeClass, isScoreAuthoritySeat, type ScoringPillar } from '@shared/constants';
 import { formatPoints } from '@shared/domain/scoring';
 import type { LeaderboardEntryView } from '@shared/types';
 import { useSession } from '../../../core/auth/useSession';
@@ -115,7 +115,9 @@ export function MemberProfileModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Badge>{entry.orgUnitId}</Badge>
+              <Badge className={getOrgUnitBadgeClass(entry.orgUnitId)}>
+                {entry.orgUnitId}
+              </Badge>
               {memberMeta && (
                 <Badge
                   className={

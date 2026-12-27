@@ -1,5 +1,6 @@
 import { Flame } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
+import { getOrgUnitBadgeClass } from '@shared/constants';
 import { formatPoints } from '@shared/domain/scoring';
 import type { StreakAlertView } from '@shared/types';
 import { MOTION_EASE } from '../../../core/motion/tokens';
@@ -57,7 +58,9 @@ export function StreakAlertsBanner({ alerts, isBusy, onAward }: StreakAlertsBann
                     <span className="font-medium text-ink" dir="auto">
                       {alert.memberName}
                     </span>
-                    <Badge>{alert.orgUnitId}</Badge>
+                    <Badge className={getOrgUnitBadgeClass(alert.orgUnitId)}>
+                      {alert.orgUnitId}
+                    </Badge>
                     <span className="text-muted">
                       {alert.detectorType === 'PARTICIPATION_STREAK'
                         ? `${alert.currentCount} consecutive activities`

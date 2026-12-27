@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, ExternalLink, XCircle } from 'lucide-react';
 import { m } from 'motion/react';
+import { getOrgUnitBadgeClass } from '@shared/constants';
 import { formatPoints } from '@shared/domain/scoring';
 import type {
   ApproveEventBatchInput,
@@ -67,7 +68,9 @@ export function EventApprovalCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge>{event.orgUnitId}</Badge>
+            <Badge className={getOrgUnitBadgeClass(event.orgUnitId)}>
+              {event.orgUnitId}
+            </Badge>
             <Badge>{event.level}</Badge>
             {event.hasPhysicalPair && <Badge className="border-brand-glow/30 bg-brand-soft text-brand-text">-1/3 Online Pair</Badge>}
             <span className="font-mono text-[12px] text-muted">{event.eventDate}</span>

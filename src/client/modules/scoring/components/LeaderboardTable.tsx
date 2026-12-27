@@ -1,4 +1,5 @@
 import { m } from 'motion/react';
+import { getOrgUnitBadgeClass } from '@shared/constants';
 import { formatPoints } from '@shared/domain/scoring';
 import type { LeaderboardEntryView } from '@shared/types';
 import { MOTION_EASE } from '../../../core/motion/tokens';
@@ -37,7 +38,9 @@ export function LeaderboardTable({
                 {entry.fullName}
               </span>
               {isMe && <span className="text-[12px] text-brand-text">(You)</span>}
-              <Badge>{entry.orgUnitId}</Badge>
+              <Badge className={getOrgUnitBadgeClass(entry.orgUnitId)}>
+                {entry.orgUnitId}
+              </Badge>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">

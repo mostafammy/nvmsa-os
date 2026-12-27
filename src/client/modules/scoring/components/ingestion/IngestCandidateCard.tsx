@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowRight, Check, Mail, Sparkles } from 'lucide-react';
-import { MEMBERSHIP_STATUSES, type MembershipStatus } from '@shared/constants';
+import { getOrgUnitBadgeClass, MEMBERSHIP_STATUSES, type MembershipStatus } from '@shared/constants';
 import type {
   IngestAction,
   IngestCandidateItem,
@@ -231,7 +231,9 @@ export function IngestCandidateCard({
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
-                    <Badge>{match.orgUnitId}</Badge>
+                    <Badge className={getOrgUnitBadgeClass(match.orgUnitId)}>
+                      {match.orgUnitId}
+                    </Badge>
                     <Badge>{match.membershipStatus}</Badge>
                   </span>
                 </label>

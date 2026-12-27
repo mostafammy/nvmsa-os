@@ -4,11 +4,11 @@
 -- 11 Canonical Organization Units (6 Committees, 4 Support Divisions, 1 Board)
 INSERT OR IGNORE INTO org_units (id, code, name, kind, accent_token, is_active, created_at, updated_at) VALUES
   ('SCOPH', 'SCOPH', 'Standing Committee on Public Health', 'COMMITTEE', 'orange', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('SCORP', 'SCORP', 'Standing Committee on Human Rights and Peace', 'COMMITTEE', 'red', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('SCOME', 'SCOME', 'Standing Committee on Medical Education', 'COMMITTEE', 'green', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('SCORA', 'SCORA', 'Standing Committee on Sexual & Reproductive Health and Rights', 'COMMITTEE', 'rose', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('SCOPE', 'SCOPE', 'Standing Committee on Professional Exchange', 'COMMITTEE', 'blue', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('SCORE', 'SCORE', 'Standing Committee on Research Exchange', 'COMMITTEE', 'sky', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('SCORP', 'SCORP', 'Standing Committee on Human Rights and Peace', 'COMMITTEE', 'green', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('SCOME', 'SCOME', 'Standing Committee on Medical Education', 'COMMITTEE', 'slate', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('SCORA', 'SCORA', 'Standing Committee on Sexual & Reproductive Health and Rights', 'COMMITTEE', 'red', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('SCOPE', 'SCOPE', 'Standing Committee on Professional Exchange', 'COMMITTEE', 'sky', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('SCORE', 'SCORE', 'Standing Committee on Research Exchange', 'COMMITTEE', 'blue', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
   ('CBSDD', 'CBSDD', 'Capacity Building Support Division', 'DIVISION', 'amber', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
   ('PSDD', 'PSDD', 'Project Support Division', 'DIVISION', 'violet', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
   ('PNSDD', 'PNSDD', 'Publication & New Technology Support Division', 'DIVISION', 'teal', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
