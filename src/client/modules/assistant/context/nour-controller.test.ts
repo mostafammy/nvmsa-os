@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MorphRect } from '../utils/nour-morph';
 import {
+  getExposedNourState,
   INITIAL_NOUR_CONTROLLER_STATE,
   nourControllerReducer,
   type NourControllerState,
@@ -193,5 +194,39 @@ describe('nourControllerReducer', () => {
     expect(closed.isOpen).toBe(false);
     expect(closed.hasOpened).toBe(true);
     expect(closed.originRect).toEqual(SAMPLE_RECT);
+  });
+});
+
+describe('getExposedNourState', () => {
+  const dirtyState: NourControllerState = {
+    isOpen: true,
+    hasOpened: true,
+    pinnedMember: SAMPLE_MEMBER,
+    initialDraft: 'Draft for user-a',
+    originRect: SAMPLE_RECT,
+    closeReason: 'drag',
+  };
+
+  it('returns current state when previousUserId matches currentUserId', () => {
+    expect(getExposedNourState(dirtyState, 'user-a', 'user-a')).toBe(dirtyState);
+    expect(getExposedNourState(dirtyState, null, null)).toBe(dirtyState);
+  });
+
+  it('masks state to INITIAL_NOUR_CONTROLLER_STATE on account switch', () => {
+    expect(getExposedNourState(dirtyState, 'user-a', 'user-b')).toBe(
+      INITIAL_NOUR_CONTROLLER_STATE,
+    );
+  });
+
+  it('masks state to INITIAL_NOUR_CONTROLLER_STATE on sign-out', () => {
+    expect(getExposedNourState(dirtyState, 'user-a', null)).toBe(
+      INITIAL_NOUR_CONTROLLER_STATE,
+    );
+  });
+
+  it('masks state to INITIAL_NOUR_CONTROLLER_STATE on sign-in transition', () => {
+    expect(getExposedNourState(dirtyState, null, 'user-a')).toBe(
+      INITIAL_NOUR_CONTROLLER_STATE,
+    );
   });
 });

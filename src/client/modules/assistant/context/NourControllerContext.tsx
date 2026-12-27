@@ -103,6 +103,14 @@ export function nourControllerReducer(
   }
 }
 
+export function getExposedNourState(
+  state: NourControllerState,
+  previousUserId: string | null,
+  currentUserId: string | null,
+): NourControllerState {
+  return previousUserId === currentUserId ? state : INITIAL_NOUR_CONTROLLER_STATE;
+}
+
 export interface NourControllerContextValue extends NourControllerState {
   openNour: (originRect?: MorphRect | null) => void;
   toggleNour: (originRect?: MorphRect | null) => void;
@@ -125,6 +133,11 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
   );
   const currentUserId = user?.id ?? null;
   const previousUserIdRef = useRef<string | null>(currentUserId);
+  const exposedState = getExposedNourState(
+    state,
+    previousUserIdRef.current,
+    currentUserId,
+  );
 
   useEffect(() => {
     if (previousUserIdRef.current !== currentUserId) {
@@ -170,7 +183,7 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<NourControllerContextValue>(
     () => ({
-      ...state,
+      ...exposedState,
       openNour,
       toggleNour,
       closeNour,
@@ -179,7 +192,7 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
       consumeInitialDraft,
     }),
     [
-      state,
+      exposedState,
       openNour,
       toggleNour,
       closeNour,
