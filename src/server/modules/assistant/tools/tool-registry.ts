@@ -403,6 +403,10 @@ export function createReadToolDefinitions(deps: {
         ctx.actor,
         input.memberId,
       );
+      const canViewPrivate =
+        ctx.actor.tier === 'super_admin' ||
+        Boolean(ctx.actor.capabilities.canLogPrivateScores) ||
+        (card.member?.id !== undefined && card.member.id === ctx.actor.memberId);
       return {
         modelPayload: {
           period: card.period,
@@ -420,8 +424,8 @@ export function createReadToolDefinitions(deps: {
             rep: formatPoints(card.totals.repPointsX100),
             mgr: formatPoints(card.totals.mgrPointsX100),
             core: formatPoints(card.totals.corePointsX100),
-            disc: formatPoints(card.totals.discPointsX100),
-            behav: formatPoints(card.totals.behavPointsX100),
+            disc: canViewPrivate ? formatPoints(card.totals.discPointsX100) : '[REDACTED]',
+            behav: canViewPrivate ? formatPoints(card.totals.behavPointsX100) : '[REDACTED]',
             rawTotal: formatPoints(card.totals.rawTotalX100),
             weightedTotal: formatPoints(card.totals.weightedTotalX100),
             publicTotal: formatPoints(card.totals.publicTotalX100),

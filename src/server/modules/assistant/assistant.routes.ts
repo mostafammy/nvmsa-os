@@ -8,6 +8,7 @@ import {
 import type { AssistantStreamEvent } from '@shared/types';
 import type { AppEnv, Env } from '../../core/config/env';
 import { createDb } from '../../core/db/client';
+import { ForbiddenError } from '../../core/errors/domain-errors';
 import { requireAuthenticated } from '../../core/middleware/require-role';
 import { requireSameOrigin } from '../../core/middleware/security-headers';
 import {
@@ -137,12 +138,21 @@ export const assistantRoutes = new Hono<AppEnv>()
   .post(
     '/chat',
     requireAuthenticated(),
+    requireSameOrigin(),
     zValidator('json', AssistantChatInputSchema),
     async (c) => {
       const actor = c.get('user')!;
       const input = c.req.valid('json');
       const requestId = c.get('requestId');
       const apiKey = c.env.GEMINI_API_KEY?.trim();
+
+      if (input.threadId) {
+        const { proposalRepo } = createAssistantContainer(c.env);
+        const existingThread = await proposalRepo.findThreadById(input.threadId);
+        if (existingThread && existingThread.userId !== actor.id) {
+          throw new ForbiddenError('You do not have access to this conversation thread');
+        }
+      }
 
       if (!apiKey) {
         const encoder = new TextEncoder();
@@ -308,7 +318,7 @@ export const assistantRoutes = new Hono<AppEnv>()
     c.header('Cache-Control', 'private, no-store');
     return c.json({ thread, messages });
   })
-  .delete('/threads/:id', requireAuthenticated(), async (c) => {
+  .delete('/threads/:id', requireAuthenticated(), requireSameOrigin(), async (c) => {
     const actor = c.get('user')!;
     const { proposalRepo } = createAssistantContainer(c.env);
     const deleted = await proposalRepo.deleteThreadForUser(c.req.param('id'), actor.id);

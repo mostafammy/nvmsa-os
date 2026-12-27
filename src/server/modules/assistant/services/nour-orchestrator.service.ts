@@ -4,7 +4,7 @@ import type {
   AssistantUiArtifact,
   SeatSessionUser,
 } from '@shared/types';
-import { UnauthorizedError } from '../../../core/errors/domain-errors';
+import { ForbiddenError, UnauthorizedError } from '../../../core/errors/domain-errors';
 import { canUseAssistant } from '../assistant.policy';
 import { assembleNourSystemPrompt, type TurnContextInput } from '../context';
 import type { ILlmRunner } from '../ports/llm-runner.port';
@@ -71,6 +71,19 @@ export class NourOrchestratorService {
     }
 
     const threadId = input.threadId ?? crypto.randomUUID();
+    const existingThread = input.threadId
+      ? await this.proposalRepo.findThreadById(input.threadId)
+      : null;
+    if (existingThread && existingThread.userId !== actor.id) {
+      throw new ForbiddenError('You do not have access to this conversation thread');
+    }
+    const verifiedHistory = existingThread
+      ? (await this.proposalRepo.listRecentMessagesForThread(threadId, 12)).map((r) => ({
+          role: r.role,
+          content: r.contentText,
+        }))
+      : [];
+
     const nowIso = now.toISOString();
     const expiresAt = new Date(now.getTime() + THREAD_RETENTION_MS).toISOString();
     emit({ type: 'thread', threadId });
@@ -143,7 +156,7 @@ export class NourOrchestratorService {
           uiContext: input.uiContext,
         }),
         messages: [
-          ...input.history.slice(-12),
+          ...verifiedHistory,
           { role: 'user', content: input.message },
         ],
         tools: boundTools,

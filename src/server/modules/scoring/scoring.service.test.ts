@@ -1046,4 +1046,72 @@ describe('Scoring Engine Services End-to-End', () => {
     expect(okImport.toUpdate).toBe(2);
     expect(repo.revokedSessionEmails).toEqual(['sara@nvmsa.org', 'ali@nvmsa.org']);
   });
+
+  it('redacts private pillar totals when an approver lacks canLogPrivateScores', async () => {
+    const { discipline, query } = setup();
+    await discipline.logDirectPrivateEntry(
+      {
+        memberId: 'NVMSA-2627-001',
+        ruleId: 'r-p4-late',
+        modifier: 'NONE',
+        notes: 'Private discipline deduction',
+      },
+      secGenActor,
+    );
+
+    const approverOnly: SeatSessionUser = {
+      id: 'u-approver-only',
+      name: 'Delegated Approver',
+      email: 'approver.only@nvmsa.org',
+      seatCode: 'VP',
+      seatTitle: 'Vice President',
+      tier: 'eb_vp',
+      allowedOrgUnits: ['EB'],
+      defaultOrgUnitId: 'EB',
+      capabilities: {
+        ...getCapabilitiesForTier('eb_vp'),
+        canApproveScores: true,
+        canLogPrivateScores: false,
+      },
+    };
+
+    const redactedCard = await query.getMemberScorecard(undefined, approverOnly, 'NVMSA-2627-001');
+    expect(redactedCard.history).toEqual([]);
+    expect(redactedCard.totals.discPointsX100).toBe(0);
+    expect(redactedCard.totals.behavPointsX100).toBe(0);
+    expect(redactedCard.totals.rawTotalX100).toBe(redactedCard.totals.publicTotalX100);
+    expect(redactedCard.totals.weightedTotalX100).toBe(redactedCard.totals.publicTotalX100);
+    expect(redactedCard.activeTotalX100).toBe(redactedCard.totals.publicTotalX100);
+
+    // SecGen (with canLogPrivateScores) and the member themselves still see private totals
+    const secGenCard = await query.getMemberScorecard(undefined, secGenActor, 'NVMSA-2627-001');
+    expect(secGenCard.totals.discPointsX100).toBe(-600);
+    const ownCard = await query.getMemberScorecard(undefined, saraMemberActor);
+    expect(ownCard.totals.discPointsX100).toBe(-600);
+  });
+
+  it('allows approvers without canSubmitScoringBatch to call searchMembers', async () => {
+    const { query } = setup();
+    const approverOnly: SeatSessionUser = {
+      id: 'u-approver-search',
+      name: 'Approver Only',
+      email: 'approver.search@nvmsa.org',
+      seatCode: 'TREAS',
+      seatTitle: 'Treasurer',
+      tier: 'eb_treasurer',
+      allowedOrgUnits: ['EB'],
+      defaultOrgUnitId: 'EB',
+      capabilities: {
+        ...getCapabilitiesForTier('eb_treasurer'),
+        canSubmitScoringBatch: false,
+        canManageScoringRegistry: false,
+        canApproveScores: true,
+        canLogPrivateScores: false,
+      },
+    };
+
+    const matches = await query.searchMembers({ q: 'Sara', limit: 10 }, approverOnly);
+    expect(matches.length).toBeGreaterThan(0);
+    expect(matches[0]?.id).toBe('NVMSA-2627-001');
+  });
 });

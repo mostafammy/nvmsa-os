@@ -37,10 +37,7 @@ export function canPrepareMemberIngestion(user: SeatSessionUser | null): boolean
 
 export function canVerifyScoreIntegrity(user: SeatSessionUser | null): boolean {
   if (!user) return false;
-  return (
-    user.tier === 'super_admin' ||
-    Boolean(user.capabilities.canApproveScores || user.capabilities.canLogPrivateScores)
-  );
+  return user.tier === 'super_admin' || Boolean(user.capabilities.canApproveScores);
 }
 
 export function canSearchMembersTool(user: SeatSessionUser | null): boolean {
