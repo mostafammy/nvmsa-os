@@ -8,6 +8,8 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { MAX_ATTACHED_CONTEXTS } from '@shared/schemas';
+import type { AssistantContextItem, AssistantContextKind } from '@shared/types';
 import { useSession } from '../../../core/auth/useSession';
 import type { MorphRect } from '../utils/nour-morph';
 import type { PinnedNourMember } from '../utils/nour-prompts';
@@ -18,7 +20,7 @@ export interface NourControllerState {
   isOpen: boolean;
   hasOpened: boolean;
   isWide: boolean;
-  pinnedMember: PinnedNourMember | null;
+  attachedContexts: readonly AssistantContextItem[];
   initialDraft: string | null;
   originRect: MorphRect | null;
   closeReason: 'drag' | 'default';
@@ -28,6 +30,9 @@ export type NourControllerAction =
   | { type: 'OPEN'; originRect?: MorphRect | null }
   | { type: 'TOGGLE'; originRect?: MorphRect | null }
   | { type: 'CLOSE'; reason?: 'drag' | 'default' }
+  | { type: 'ATTACH_CONTEXT'; item: AssistantContextItem }
+  | { type: 'REMOVE_CONTEXT'; kind: AssistantContextKind; id: string }
+  | { type: 'CLEAR_CONTEXTS' }
   | {
       type: 'ATTACH_MEMBER';
       member: PinnedNourMember;
@@ -43,11 +48,62 @@ export const INITIAL_NOUR_CONTROLLER_STATE: NourControllerState = {
   isOpen: false,
   hasOpened: false,
   isWide: false,
-  pinnedMember: null,
+  attachedContexts: [],
   initialDraft: null,
   originRect: null,
   closeReason: 'default',
 };
+
+function contextKey(kind: AssistantContextKind, id: string): string {
+  return `${kind}:${id}`;
+}
+
+function upsertAttachedContext(
+  current: readonly AssistantContextItem[],
+  incoming: AssistantContextItem,
+): readonly AssistantContextItem[] {
+  const incomingKey = contextKey(incoming.kind, incoming.id);
+  const existingIndex = current.findIndex(
+    (item) => contextKey(item.kind, item.id) === incomingKey,
+  );
+  if (existingIndex !== -1) {
+    const next = current.slice();
+    next[existingIndex] = incoming;
+    return next;
+  }
+  if (current.length >= MAX_ATTACHED_CONTEXTS) {
+    return current;
+  }
+  return [...current, incoming];
+}
+
+function memberToContextItem(member: PinnedNourMember): AssistantContextItem {
+  const item: AssistantContextItem = {
+    kind: 'member',
+    id: member.memberId,
+    label: member.fullName,
+  };
+  if (member.orgUnitId !== undefined) {
+    item.badge = member.orgUnitId;
+    item.meta = { orgUnitId: member.orgUnitId };
+  }
+  return item;
+}
+
+export function derivePinnedMember(
+  attachedContexts: readonly AssistantContextItem[],
+): PinnedNourMember | null {
+  const firstMember = attachedContexts.find((item) => item.kind === 'member');
+  if (!firstMember) {
+    return null;
+  }
+  const orgUnitId = firstMember.meta?.orgUnitId ?? firstMember.badge;
+  return {
+    memberId: firstMember.id,
+    fullName: firstMember.label,
+    ...(orgUnitId !== undefined ? { orgUnitId } : {}),
+  };
+}
 
 export function nourControllerReducer(
   state: NourControllerState,
@@ -81,12 +137,43 @@ export function nourControllerReducer(
         isOpen: false,
         closeReason: action.reason ?? 'default',
       };
+    case 'ATTACH_CONTEXT':
+      return {
+        ...state,
+        attachedContexts: upsertAttachedContext(
+          state.attachedContexts,
+          action.item,
+        ),
+      };
+    case 'REMOVE_CONTEXT': {
+      const targetKey = contextKey(action.kind, action.id);
+      const nextContexts = state.attachedContexts.filter(
+        (item) => contextKey(item.kind, item.id) !== targetKey,
+      );
+      if (nextContexts.length === state.attachedContexts.length) {
+        return state;
+      }
+      return {
+        ...state,
+        attachedContexts: nextContexts,
+      };
+    }
+    case 'CLEAR_CONTEXTS':
+      return state.attachedContexts.length === 0
+        ? state
+        : {
+            ...state,
+            attachedContexts: [],
+          };
     case 'ATTACH_MEMBER':
       return {
         ...state,
         isOpen: true,
         hasOpened: true,
-        pinnedMember: action.member,
+        attachedContexts: upsertAttachedContext(
+          state.attachedContexts,
+          memberToContextItem(action.member),
+        ),
         initialDraft: action.prompt ?? null,
         originRect: action.originRect ?? null,
         closeReason: 'default',
@@ -96,11 +183,20 @@ export function nourControllerReducer(
         ...state,
         isWide: !state.isWide,
       };
-    case 'CLEAR_PINNED_MEMBER':
+    case 'CLEAR_PINNED_MEMBER': {
+      const firstMemberIndex = state.attachedContexts.findIndex(
+        (item) => item.kind === 'member',
+      );
+      if (firstMemberIndex === -1) {
+        return state;
+      }
       return {
         ...state,
-        pinnedMember: null,
+        attachedContexts: state.attachedContexts.filter(
+          (_, index) => index !== firstMemberIndex,
+        ),
       };
+    }
     case 'CONSUME_INITIAL_DRAFT':
       return {
         ...state,
@@ -120,9 +216,13 @@ export function getExposedNourState(
 }
 
 export interface NourControllerContextValue extends NourControllerState {
+  pinnedMember: PinnedNourMember | null;
   openNour: (originRect?: MorphRect | null) => void;
   toggleNour: (originRect?: MorphRect | null) => void;
   closeNour: (reason?: 'drag' | 'default') => void;
+  attachContext: (item: AssistantContextItem) => void;
+  removeContext: (kind: AssistantContextKind, id: string) => void;
+  clearContexts: () => void;
   attachMemberToNour: (
     member: PinnedNourMember,
     options?: { prompt?: string; originRect?: MorphRect | null },
@@ -167,6 +267,21 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'CLOSE', reason });
   }, []);
 
+  const attachContext = useCallback((item: AssistantContextItem) => {
+    dispatch({ type: 'ATTACH_CONTEXT', item });
+  }, []);
+
+  const removeContext = useCallback(
+    (kind: AssistantContextKind, id: string) => {
+      dispatch({ type: 'REMOVE_CONTEXT', kind, id });
+    },
+    [],
+  );
+
+  const clearContexts = useCallback(() => {
+    dispatch({ type: 'CLEAR_CONTEXTS' });
+  }, []);
+
   const attachMemberToNour = useCallback(
     (
       member: PinnedNourMember,
@@ -194,12 +309,21 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'CONSUME_INITIAL_DRAFT' });
   }, []);
 
+  const pinnedMember = useMemo(
+    () => derivePinnedMember(exposedState.attachedContexts),
+    [exposedState.attachedContexts],
+  );
+
   const value = useMemo<NourControllerContextValue>(
     () => ({
       ...exposedState,
+      pinnedMember,
       openNour,
       toggleNour,
       closeNour,
+      attachContext,
+      removeContext,
+      clearContexts,
       attachMemberToNour,
       toggleWide,
       clearPinnedMember,
@@ -207,9 +331,13 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
     }),
     [
       exposedState,
+      pinnedMember,
       openNour,
       toggleNour,
       closeNour,
+      attachContext,
+      removeContext,
+      clearContexts,
       attachMemberToNour,
       toggleWide,
       clearPinnedMember,
