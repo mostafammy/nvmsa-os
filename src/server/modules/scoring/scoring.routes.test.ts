@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getCapabilitiesForTier } from '@shared/domain/authority';
+import type { SeatSessionUser } from '@shared/types';
 import app from '../../index';
+import * as authModule from '../../core/auth/auth';
+import * as seatResolverModule from '../../core/auth/seat-resolver';
 import type { Env } from '../../core/config/env';
 import { D1ScoringRepository } from './repositories/d1-scoring.repository';
 
@@ -76,6 +80,7 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
             email: 'sara@nvmsa.us',
             orgUnitId: 'SCOME',
             membershipStatus: 'ACTIVE',
+            roleTier: 'member',
             scoringEligible: true,
             isActive: true,
             searchAliasesJson: '[]',
@@ -132,6 +137,7 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
       email: 'sara@nvmsa.us',
       orgUnitId: 'SCOME',
       membershipStatus: 'ACTIVE',
+      roleTier: 'member',
       scoringEligible: true,
       isActive: true,
       searchAliasesJson: '[]',
@@ -288,6 +294,7 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
           email: 'omar@nvmsa.us',
           orgUnitId: 'SCOME',
           membershipStatus: 'ALUMNI' as const,
+          roleTier: 'member' as const,
           scoringEligible: false,
           isActive: true,
           searchAliasesJson: '[]',
@@ -304,6 +311,7 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
           email: 'lina@nvmsa.us',
           orgUnitId: 'SCOME',
           membershipStatus: 'ACTIVE' as const,
+          roleTier: 'member' as const,
           scoringEligible: true,
           isActive: false,
           searchAliasesJson: '[]',
@@ -343,6 +351,62 @@ describe('Scoring Engine HTTP Security Boundaries', () => {
       const res = await app.request(from, { method: 'GET' }, MOCK_ENV);
       expect(res.status, from).toBe(301);
       expect(res.headers.get('location'), from).toBe(expected);
+    }
+  });
+
+  it('rejects mutating /api/v1/scoring/admin/* requests with 403 when same-origin headers are missing', async () => {
+    const secGen: SeatSessionUser = {
+      id: 'u-secgen',
+      name: 'SecGen',
+      email: 'secgen@nvmsa.us',
+      seatCode: 'SecGen',
+      seatTitle: 'Secretary General',
+      tier: 'eb_secgen',
+      allowedOrgUnits: ['EB'],
+      defaultOrgUnitId: 'EB',
+      capabilities: getCapabilitiesForTier('eb_secgen'),
+    };
+    vi.spyOn(authModule, 'createAuth').mockReturnValue({
+      api: {
+        getSession: vi.fn().mockResolvedValue({
+          user: { id: secGen.id, name: secGen.name, email: secGen.email },
+        }),
+      },
+    } as unknown as ReturnType<typeof authModule.createAuth>);
+    vi.spyOn(seatResolverModule, 'resolveSeatUser').mockResolvedValue(secGen);
+
+    const mutatingEndpoints: Array<[string, string]> = [
+      ['POST', '/api/v1/scoring/admin/events/ev-1/approve'],
+      ['POST', '/api/v1/scoring/admin/events/ev-1/reject'],
+      ['POST', '/api/v1/scoring/admin/claims/c-1/review'],
+      ['POST', '/api/v1/scoring/admin/ledger/direct'],
+      ['POST', '/api/v1/scoring/admin/ledger/l-1/reverse'],
+      ['POST', '/api/v1/scoring/admin/ledger/l-1/replace'],
+      ['POST', '/api/v1/scoring/admin/streaks/award'],
+      ['POST', '/api/v1/scoring/admin/registry/import'],
+      ['POST', '/api/v1/scoring/admin/registry/ingest/analyze'],
+      ['POST', '/api/v1/scoring/admin/registry/ingest/commit'],
+      ['POST', '/api/v1/scoring/admin/registry/ingest/audit-aliases'],
+      ['PATCH', '/api/v1/scoring/admin/registry/members/NVMSA-2627-001'],
+      ['POST', '/api/v1/scoring/admin/summaries/reconcile'],
+    ];
+
+    for (const [method, path] of mutatingEndpoints) {
+      const res = await app.request(
+        path,
+        {
+          method,
+          headers: {
+            cookie: 'better-auth.session_token=valid-token',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({}),
+        },
+        MOCK_ENV,
+      );
+      expect(res.status, `${method} ${path} should reject missing same-origin header with 403`).toBe(403);
+      const body = (await res.json()) as { error?: { message?: string } };
+      expect(body.error?.message).toBe('Missing same-origin verification header');
     }
   });
 });

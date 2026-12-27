@@ -264,11 +264,11 @@ describe('MemberResolutionPipeline (Layer 3 selective AI fallback + confidence g
       email: 'secgen@nvmsa.org',
       seatCode: 'SecGen',
       seatTitle: 'Secretary General',
-      tier: 'eb',
+      tier: 'eb_secgen',
       allowedOrgUnits: ['EB'],
       defaultOrgUnitId: 'EB',
       capabilities: {
-        ...getCapabilitiesForTier('eb'),
+        ...getCapabilitiesForTier('eb_secgen'),
         canManageScoringRegistry: true,
       },
     };

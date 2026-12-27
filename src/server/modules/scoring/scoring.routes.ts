@@ -28,6 +28,7 @@ import { createDb } from '../../core/db/client';
 import { ValidationError } from '../../core/errors/domain-errors';
 import type { MutationContext } from '../../core/idempotency/idempotency.service';
 import { requireAuthenticated, requireCapability } from '../../core/middleware/require-role';
+import { requireSameOrigin } from '../../core/middleware/security-headers';
 import { createAiMemberResolverFromEnv } from '../assistant/tools/member-resolution/ai-resolvers/composite-resolver.factory';
 import { defaultDeterministicMatcher } from '../assistant/tools/member-resolution/deterministic-matcher';
 import { MemberResolutionPipeline } from '../assistant/tools/member-resolution/member-resolution.pipeline';
@@ -331,6 +332,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/events/:id/approve',
     requireCapability('canApproveScores'),
+    requireSameOrigin(),
     zValidator('json', ApproveEventBatchInputSchema),
     async (c) => {
       const id = c.req.param('id');
@@ -352,6 +354,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/events/:id/reject',
     requireCapability('canApproveScores'),
+    requireSameOrigin(),
     zValidator('json', RejectEventBatchInputSchema),
     async (c) => {
       const id = c.req.param('id');
@@ -369,6 +372,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/claims/:id/review',
     requireCapability('canApproveScores'),
+    requireSameOrigin(),
     zValidator('json', ReviewClaimInputSchema),
     async (c) => {
       const id = c.req.param('id');
@@ -386,6 +390,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/ledger/direct',
     requireCapability('canLogPrivateScores'),
+    requireSameOrigin(),
     zValidator('json', DirectLedgerEntryInputSchema),
     async (c) => {
       const { discipline } = createScoringServices(c.env.DB);
@@ -401,6 +406,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/ledger/:id/reverse',
     requireCapability('canApproveScores'),
+    requireSameOrigin(),
     zValidator('json', ReverseLedgerEntryInputSchema),
     async (c) => {
       const id = c.req.param('id');
@@ -418,6 +424,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/streaks/award',
     requireCapability('canApproveScores'),
+    requireSameOrigin(),
     zValidator('json', AwardStreakInputSchema),
     async (c) => {
       const { discipline } = createScoringServices(c.env.DB);
@@ -439,6 +446,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/registry/import',
     requireCapability('canManageScoringRegistry'),
+    requireSameOrigin(),
     zValidator('json', ImportMembersInputSchema),
     async (c) => {
       const { registry } = createScoringServices(c.env.DB);
@@ -454,6 +462,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/registry/ingest/analyze',
     requireCapability('canManageScoringRegistry'),
+    requireSameOrigin(),
     async (c) => {
       const input = await parseAnalyzeRequestInput(c);
       const service = createMemberIngestionService(c.env);
@@ -465,6 +474,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/registry/ingest/commit',
     requireCapability('canManageScoringRegistry'),
+    requireSameOrigin(),
     zValidator('json', IngestCommitInputSchema),
     async (c) => {
       const service = createMemberIngestionService(c.env);
@@ -480,6 +490,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/registry/ingest/audit-aliases',
     requireCapability('canManageScoringRegistry'),
+    requireSameOrigin(),
     async (c) => {
       const service = createMemberIngestionService(c.env);
       const result = await service.auditMissingAliases(c.get('user'), c.req.raw.signal);
@@ -490,6 +501,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .patch(
     '/admin/registry/members/:memberId',
     requireCapability('canManageScoringRegistry'),
+    requireSameOrigin(),
     zValidator('json', UpdateScoringMemberInputSchema),
     async (c) => {
       const memberId = decodeURIComponent(c.req.param('memberId'));
@@ -573,6 +585,7 @@ export const scoringRoutes = new Hono<AppEnv>()
   .post(
     '/admin/ledger/:id/replace',
     requireCapability('canApproveScores'),
+    requireSameOrigin(),
     zValidator('json', ReplaceLedgerEntryInputSchema),
     async (c) => {
       const id = c.req.param('id');
@@ -587,7 +600,11 @@ export const scoringRoutes = new Hono<AppEnv>()
       return c.json(result, 201);
     },
   )
-  .post('/admin/summaries/reconcile', requireCapability('canApproveScores'), async (c) => {
+  .post(
+    '/admin/summaries/reconcile',
+    requireCapability('canApproveScores'),
+    requireSameOrigin(),
+    async (c) => {
     const raw = await c.req.json().catch(() => undefined);
     const parsed = reconcileBodySchema.safeParse(raw);
     const body = parsed.success ? parsed.data : undefined;

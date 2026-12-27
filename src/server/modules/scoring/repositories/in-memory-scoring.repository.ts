@@ -49,6 +49,7 @@ export class InMemoryScoringRepository implements IScoringRepository {
   readonly summariesMap = new Map<string, MemberScoreSummaryRow>();
   readonly changeEvents: ScoreChangeEventRow[] = [];
   readonly auditLogs: ScoringAuditLogRow[] = [];
+  readonly revokedSessionEmails: string[] = [];
   readonly idempotencyMap = new Map<string, IdempotencyRecordInput>();
   lcConfigState: LcConfigPublic = { ...DEFAULT_LC_CONFIG };
 
@@ -260,6 +261,7 @@ export class InMemoryScoringRepository implements IScoringRepository {
         email: r.email,
         orgUnitId: r.orgUnitId,
         membershipStatus: r.membershipStatus,
+        roleTier: prev?.roleTier ?? 'member',
         scoringEligible: r.scoringEligible,
         isActive: r.isActive,
         createdAt: prev?.createdAt ?? r.nowIso,
@@ -290,6 +292,7 @@ export class InMemoryScoringRepository implements IScoringRepository {
       updatedAt: string;
     }>,
     audit: ScoringAuditLogRow,
+    revokeSessionsForEmail?: string,
   ): Promise<ScoringMemberRow> {
     const prev = this.membersMap.get(id);
     if (!prev) throw new NotFoundError(`Member "${id}" not found`);
@@ -304,6 +307,9 @@ export class InMemoryScoringRepository implements IScoringRepository {
     const next: ScoringMemberRow = { ...prev, ...patch };
     this.membersMap.set(id, next);
     this.auditLogs.push({ ...audit });
+    if (revokeSessionsForEmail) {
+      this.revokedSessionEmails.push(revokeSessionsForEmail.toLowerCase());
+    }
     return { ...next };
   }
 

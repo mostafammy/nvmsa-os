@@ -207,6 +207,7 @@ export interface IMemberRegistryRepository {
       updatedAt: string;
     }>,
     audit: ScoringAuditLogRow,
+    revokeSessionsForEmail?: string,
   ): Promise<ScoringMemberRow>;
 }
 

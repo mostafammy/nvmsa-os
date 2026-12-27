@@ -24,6 +24,7 @@ function makeMember(overrides: Partial<ScoringMemberRow> & Pick<ScoringMemberRow
     email: overrides.email,
     orgUnitId: overrides.orgUnitId ?? 'SCORA',
     membershipStatus: overrides.membershipStatus ?? 'ACTIVE',
+    roleTier: overrides.roleTier ?? 'member',
     scoringEligible: overrides.scoringEligible ?? true,
     isActive: overrides.isActive ?? true,
     createdAt: overrides.createdAt ?? '2026-01-01T00:00:00.000Z',

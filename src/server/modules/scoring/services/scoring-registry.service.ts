@@ -209,6 +209,13 @@ export class ScoringRegistryService {
         )
       : undefined;
 
+    const normalizedNextEmail = input.email?.trim().toLowerCase();
+    const emailChanged =
+      normalizedNextEmail !== undefined &&
+      normalizedNextEmail !== existing.email.toLowerCase();
+    const deactivated = input.isActive === false && existing.isActive;
+    const revokeSessionsForEmail = emailChanged || deactivated ? existing.email : undefined;
+
     const patch = {
       ...(input.fullName !== undefined
         ? {
@@ -217,7 +224,7 @@ export class ScoringRegistryService {
           }
         : {}),
       ...(nextAliasesJson !== undefined ? { searchAliasesJson: nextAliasesJson } : {}),
-      ...(input.email !== undefined ? { email: input.email.trim().toLowerCase() } : {}),
+      ...(normalizedNextEmail !== undefined ? { email: normalizedNextEmail } : {}),
       ...(canonicalOrgUnitId !== undefined ? { orgUnitId: canonicalOrgUnitId } : {}),
       ...(input.membershipStatus !== undefined ? { membershipStatus: input.membershipStatus } : {}),
       ...(input.scoringEligible !== undefined ? { scoringEligible: input.scoringEligible } : {}),
@@ -225,18 +232,28 @@ export class ScoringRegistryService {
       updatedAt: nowIso,
     };
 
-    const updated = await this.registryRepo.updateMemberAtomic(memberId, patch, {
-      id: crypto.randomUUID(),
-      entityType: 'MEMBER',
-      entityId: memberId,
-      actorId: validActor.id,
-      actorSeat: validActor.seatCode,
-      actorRole: validActor.tier,
-      action: 'UPDATE_MEMBER',
-      diffJson: JSON.stringify({ before: existing, after: patch, reason: input.reason ?? null }),
-      requestId,
-      createdAt: nowIso,
-    });
+    const updated = await this.registryRepo.updateMemberAtomic(
+      memberId,
+      patch,
+      {
+        id: crypto.randomUUID(),
+        entityType: 'MEMBER',
+        entityId: memberId,
+        actorId: validActor.id,
+        actorSeat: validActor.seatCode,
+        actorRole: validActor.tier,
+        action: 'UPDATE_MEMBER',
+        diffJson: JSON.stringify({
+          before: existing,
+          after: patch,
+          revokedSessions: Boolean(revokeSessionsForEmail),
+          reason: input.reason ?? null,
+        }),
+        requestId,
+        createdAt: nowIso,
+      },
+      revokeSessionsForEmail,
+    );
 
     return projectMember(updated);
   }

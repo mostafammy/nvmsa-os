@@ -9,7 +9,7 @@ import type {
   ScoreAuditQuery,
 } from '@shared/types';
 import type { AppDatabase } from '../../../core/db/client';
-import { idempotencyKeys, lcConfig, orgUnits } from '../../../core/db/schema';
+import { idempotencyKeys, lcConfig, orgUnits, sessions, users } from '../../../core/db/schema';
 import type {
   IdempotencyRecordInput,
   StoredIdempotencyRecord,
@@ -622,12 +622,22 @@ export class D1ScoringRepository implements IScoringRepository {
       updatedAt: string;
     }>,
     audit: ScoringAuditLogRow,
+    revokeSessionsForEmail?: string,
   ): Promise<ScoringMemberRow> {
+    const updateOp = this.db.update(scoringMembers).set(patch).where(eq(scoringMembers.id, id));
+    const auditOp = this.db.insert(scoringAuditLogs).values(audit);
+
     try {
-      await this.db.batch([
-        this.db.update(scoringMembers).set(patch).where(eq(scoringMembers.id, id)),
-        this.db.insert(scoringAuditLogs).values(audit),
-      ]);
+      if (revokeSessionsForEmail) {
+        const userSubquery = this.db
+          .select({ id: users.id })
+          .from(users)
+          .where(sql`lower(${users.email}) = ${revokeSessionsForEmail.toLowerCase()}`);
+        const revokeOp = this.db.delete(sessions).where(inArray(sessions.userId, userSubquery));
+        await this.db.batch([updateOp, auditOp, revokeOp]);
+      } else {
+        await this.db.batch([updateOp, auditOp]);
+      }
     } catch (error) {
       if (isUniqueConstraintError(error, 'scoring_members.email')) {
         throw new ConflictError('Email is already assigned to another member');

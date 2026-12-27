@@ -94,6 +94,7 @@ const MEMBERS: ScoringMemberRow[] = [
     email: 'mariam1@nvmsa.org',
     orgUnitId: 'SCOME',
     membershipStatus: 'ACTIVE',
+    roleTier: 'member',
     scoringEligible: true,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -107,6 +108,7 @@ const MEMBERS: ScoringMemberRow[] = [
     email: 'mariam2@nvmsa.org',
     orgUnitId: 'SCOPH',
     membershipStatus: 'ACTIVE',
+    roleTier: 'member',
     scoringEligible: true,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -120,11 +122,11 @@ const secGen: SeatSessionUser = {
   email: 'sec.gen.nvmsa@gmail.com',
   seatCode: 'SecGen',
   seatTitle: 'Secretary General',
-  tier: 'eb',
+  tier: 'eb_secgen',
   allowedOrgUnits: ['EB'],
   defaultOrgUnitId: 'EB',
   capabilities: {
-    ...getCapabilitiesForTier('eb'),
+    ...getCapabilitiesForTier('eb_secgen'),
     canApproveScores: true,
     canLogPrivateScores: true,
     canManageScoringRegistry: true,
@@ -359,22 +361,22 @@ describe('Nour Assistant Security, Redaction & Proposal Lifecycle', () => {
       defaultOrgUnitId: 'EB',
       capabilities: getCapabilitiesForTier('super_admin'),
     };
-    const misconfiguredVp: SeatSessionUser = {
+    const vpWithoutScoreCap: SeatSessionUser = {
       id: 'u-vp',
       name: 'VP',
       email: 'vp.nvmsa@gmail.com',
       seatCode: 'VP',
       seatTitle: 'Vice President',
-      tier: 'eb',
+      tier: 'eb_vp',
       allowedOrgUnits: ['EB'],
       defaultOrgUnitId: 'EB',
       capabilities: {
-        ...getCapabilitiesForTier('eb'),
-        canApproveScores: true,
-        canLogPrivateScores: true,
+        ...getCapabilitiesForTier('eb_vp'),
+        canApproveScores: false,
+        canLogPrivateScores: false,
       },
     };
-    const misconfiguredPres: SeatSessionUser = {
+    const presWithoutScoreCap: SeatSessionUser = {
       id: 'u-pres',
       name: 'President',
       email: 'president.nvmsa@gmail.com',
@@ -385,12 +387,12 @@ describe('Nour Assistant Security, Redaction & Proposal Lifecycle', () => {
       defaultOrgUnitId: 'EB',
       capabilities: {
         ...getCapabilitiesForTier('eb_president'),
-        canApproveScores: true,
-        canLogPrivateScores: true,
+        canApproveScores: false,
+        canLogPrivateScores: false,
       },
     };
 
-    for (const user of [memberUser, misconfiguredVp, misconfiguredPres]) {
+    for (const user of [memberUser, vpWithoutScoreCap, presWithoutScoreCap]) {
       const runner = new ScriptedLlmRunner([{ type: 'text', delta: 'Read only.' }]);
       const orch = new NourOrchestratorService(runner, tools, proposalRepo);
       await orch.runChatTurn({ message: 'Add 10 points to Mariam', history: [] }, user, 'req-ro', () => undefined);
