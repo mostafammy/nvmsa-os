@@ -67,21 +67,7 @@ function getLiveRect(el: HTMLElement | null | undefined): DOMRect | null {
   return r;
 }
 
-function getOriginRadiusPx(el: HTMLElement | null | undefined): string {
-  if (!el || typeof window === 'undefined') return '12px';
-  const radius = window.getComputedStyle(el).borderRadius;
-  return radius && radius !== '0px' ? radius : '12px';
-}
-
 function clearMorphStyles(panel: HTMLElement, content: HTMLElement | null): void {
-  panel.style.position = '';
-  panel.style.left = '';
-  panel.style.top = '';
-  panel.style.width = '';
-  panel.style.height = '';
-  panel.style.margin = '';
-  panel.style.borderRadius = '';
-  panel.style.overflow = '';
   panel.style.transition = '';
   panel.style.transform = '';
   panel.style.opacity = '';
@@ -89,8 +75,17 @@ function clearMorphStyles(panel: HTMLElement, content: HTMLElement | null): void
     content.style.opacity = '';
     content.style.transform = '';
     content.style.transition = '';
-    content.style.minWidth = '';
   }
+}
+
+function computeFlipDelta(originRect: DOMRect, targetRect: DOMRect): { dx: number; dy: number } {
+  const dx = Math.round(
+    originRect.left + originRect.width / 2 - (targetRect.left + targetRect.width / 2),
+  );
+  const dy = Math.round(
+    originRect.top + originRect.height / 2 - (targetRect.top + targetRect.height / 2),
+  );
+  return { dx, dy };
 }
 
 export function BottomSheet({
@@ -106,7 +101,6 @@ export function BottomSheet({
   children,
 }: BottomSheetProps) {
   const backdropRef = useRef<HTMLDivElement>(null);
-  const splitWrapperRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const dragStartY = useRef<number | null>(null);
@@ -159,54 +153,38 @@ export function BottomSheet({
       const originRect = getLiveRect(sourceEl);
 
       if (originRect) {
-        // Measure natural final modal rect before overriding inline styles.
+        // Pure GPU FLIP: measure natural target once, invert via translate3d + uniform scale.
         clearMorphStyles(panel, content);
         const targetRect = panel.getBoundingClientRect();
-        const originRadius = getOriginRadiusPx(sourceEl);
-        const targetRadius = window.getComputedStyle(panel).borderRadius || '28px';
+        const { dx, dy } = computeFlipDelta(originRect, targetRect);
 
-        // Pin panel at exact source row geometry (First frame).
-        panel.style.position = 'fixed';
-        panel.style.margin = '0';
-        panel.style.left = `${originRect.left}px`;
-        panel.style.top = `${originRect.top}px`;
-        panel.style.width = `${originRect.width}px`;
-        panel.style.height = `${originRect.height}px`;
-        panel.style.borderRadius = originRadius;
-        panel.style.overflow = 'hidden';
-        panel.style.opacity = '1';
-        panel.style.transform = 'translate3d(0, 0, 0)';
+        panel.style.opacity = '0';
+        panel.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.86)`;
         panel.style.transition = 'none';
 
         if (content) {
           content.style.opacity = '0';
-          content.style.transform = 'translate3d(0, 14px, 0)';
+          content.style.transform = 'translate3d(0, 8px, 0)';
           content.style.transition = 'none';
-          content.style.minWidth = `${targetRect.width}px`;
         }
 
         backdrop.style.opacity = '0';
         backdrop.style.transition = 'none';
 
-        // Commit initial frame before starting morph.
+        // Commit initial frame before playing GPU-composited entrance.
         void panel.offsetWidth;
 
-        // Play morph straight into target modal geometry.
-        const geomTransition = `left ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, top ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, width ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, height ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, border-radius ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}`;
-        panel.style.transition = geomTransition;
-        panel.style.left = `${targetRect.left}px`;
-        panel.style.top = `${targetRect.top}px`;
-        panel.style.width = `${targetRect.width}px`;
-        panel.style.height = `${targetRect.height}px`;
-        panel.style.borderRadius = targetRadius;
+        panel.style.transition = `transform ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, opacity 240ms ${ENTER_EASING}`;
+        panel.style.opacity = '1';
+        panel.style.transform = 'translate3d(0, 0, 0) scale(1)';
 
         if (content) {
-          content.style.transition = `opacity 260ms ${ENTER_EASING} 90ms, transform 340ms ${MORPH_OPEN_EASING} 70ms`;
+          content.style.transition = `opacity 240ms ${ENTER_EASING} 60ms, transform 300ms ${MORPH_OPEN_EASING} 40ms`;
           content.style.opacity = '1';
           content.style.transform = 'translate3d(0, 0, 0)';
         }
 
-        backdrop.style.transition = `opacity 300ms ${ENTER_EASING}, background-color 360ms ${ENTER_EASING}`;
+        backdrop.style.transition = `opacity 280ms ${ENTER_EASING}, background-color 360ms ${ENTER_EASING}`;
         backdrop.style.opacity = '1';
 
         const settleTimer = window.setTimeout(() => {
@@ -262,42 +240,17 @@ export function BottomSheet({
 
     if (originRect) {
       const currentRect = panel.getBoundingClientRect();
-      const originRadius = getOriginRadiusPx(sourceEl);
-
-      // Clear split wrapper transform so position: fixed morph uses true viewport coords.
-      if (splitWrapperRef.current) {
-        splitWrapperRef.current.style.transition = 'none';
-        splitWrapperRef.current.style.transform = 'none';
-      }
-
-      // Pin panel at its live current box so return morph starts smoothly from exact spot.
-      panel.style.position = 'fixed';
-      panel.style.margin = '0';
-      panel.style.left = `${currentRect.left}px`;
-      panel.style.top = `${currentRect.top}px`;
-      panel.style.width = `${currentRect.width}px`;
-      panel.style.height = `${currentRect.height}px`;
-      panel.style.overflow = 'hidden';
-      panel.style.transform = 'translate3d(0, 0, 0)';
-      panel.style.transition = 'none';
+      const { dx, dy } = computeFlipDelta(originRect, currentRect);
 
       if (content) {
-        content.style.minWidth = `${currentRect.width}px`;
         content.style.transition = `opacity 110ms ${EXIT_EASING}, transform 140ms ${EXIT_EASING}`;
         content.style.opacity = '0';
-        content.style.transform = 'translate3d(0, 8px, 0)';
+        content.style.transform = 'translate3d(0, 6px, 0)';
       }
 
-      void panel.offsetWidth;
-
-      const geomTransition = `left ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, top ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, width ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, height ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, border-radius ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, opacity ${MORPH_CLOSE_MS}ms ${EXIT_EASING}`;
-      panel.style.transition = geomTransition;
-      panel.style.left = `${originRect.left}px`;
-      panel.style.top = `${originRect.top}px`;
-      panel.style.width = `${originRect.width}px`;
-      panel.style.height = `${originRect.height}px`;
-      panel.style.borderRadius = originRadius;
-      panel.style.opacity = '0.25';
+      panel.style.transition = `transform ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, opacity ${MORPH_CLOSE_MS - 60}ms ${EXIT_EASING}`;
+      panel.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.84)`;
+      panel.style.opacity = '0';
 
       backdrop.style.transition = `opacity ${MORPH_CLOSE_MS - 40}ms ${EXIT_EASING}`;
       backdrop.style.opacity = '0';
@@ -454,10 +407,9 @@ export function BottomSheet({
       onClick={() => onCloseRef.current()}
     >
       <div
-        ref={splitWrapperRef}
         className="flex w-full max-w-lg justify-center"
         style={{
-          transform: open ? splitTransform : 'none',
+          transform: splitTransform,
           transformOrigin: 'center center',
           transition: reduced
             ? 'none'
@@ -469,7 +421,8 @@ export function BottomSheet({
           ref={sheetRef}
           className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
           style={{
-            willChange: 'transform, opacity, width, height, left, top, border-radius',
+            transformOrigin: 'center center',
+            willChange: 'transform, opacity',
             ...glassSheetStyle,
             ...(dragOffsetY > 0
               ? {
