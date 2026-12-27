@@ -60,6 +60,19 @@ describe('detectInlineMention', () => {
     expect(detectInlineMention('@ahmed ali mohamed hassan', 25)).toBeNull();
   });
 
+  it('allows queries up to 40 characters and rejects queries of 41 or more characters', () => {
+    const fortyChars = 'a'.repeat(40);
+    const fortyOneChars = 'a'.repeat(41);
+
+    expect(detectInlineMention(`@${fortyChars}`, 41)).toEqual({
+      query: fortyChars,
+      start: 0,
+      end: 41,
+    });
+    expect(detectInlineMention(`@${fortyOneChars}`, 42)).toBeNull();
+    expect(detectInlineMention(`Ask @${fortyOneChars}`, 46)).toBeNull();
+  });
+
   it('returns null when cursor is at start, negative, out of bounds, or separated by newline', () => {
     expect(detectInlineMention('@ahmed', 0)).toBeNull();
     expect(detectInlineMention('@ahmed', -1)).toBeNull();

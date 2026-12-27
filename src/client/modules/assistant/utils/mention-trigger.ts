@@ -5,6 +5,7 @@ export interface InlineMentionMatch {
 }
 
 const MAX_MENTION_SPACES = 2;
+const MAX_MENTION_CHARS = 40;
 
 function isBoundaryWhitespace(ch: string): boolean {
   return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\u00a0';
@@ -35,6 +36,10 @@ export function detectInlineMention(
         start: i,
         end: cursorPos,
       };
+    }
+
+    if (cursorPos - i > MAX_MENTION_CHARS) {
+      return null;
     }
 
     if (ch === '\n' || ch === '\r' || ch === '\t') {
