@@ -24,7 +24,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { isScoreAuthoritySeat } from '@shared/constants';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
 import { Button } from '../../../ui/Button';
@@ -97,7 +96,9 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threads, setThreads] = useState<AssistantThreadSummary[]>([]);
 
-  const hasScoreAuthority = isScoreAuthoritySeat(user);
+  const hasScoreAuthority = Boolean(
+    user?.capabilities.canApproveScores || user?.capabilities.canLogPrivateScores,
+  );
   const quickPrompts = useMemo(
     () => getNourQuickPrompts(hasScoreAuthority),
     [hasScoreAuthority],

@@ -8,7 +8,6 @@ import {
   Lock,
   ShieldCheck,
 } from 'lucide-react';
-import { isScoreAuthoritySeat } from '@shared/constants';
 import type { ScoringExportFormat, ScoringExportScope } from '@shared/types';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
@@ -50,8 +49,7 @@ export function ScoringExportModal({
   const { user } = useSession();
   const { pushToast } = useToast();
   const userId = user?.id ?? 'anon';
-  const canExportFull =
-    isScoreAuthoritySeat(user) && Boolean(user?.capabilities.canLogPrivateScores);
+  const canExportFull = Boolean(user?.capabilities.canLogPrivateScores);
 
   const [scope, setScope] = useState<ScoringExportScope>('standard');
   const [format, setFormat] = useState<ScoringExportFormat>('xlsx');

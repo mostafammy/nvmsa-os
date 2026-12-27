@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getOrgUnitBadgeClass, isScoreAuthoritySeat, type ScoringPillar } from '@shared/constants';
+import { getOrgUnitBadgeClass, type ScoringPillar } from '@shared/constants';
 import { formatPoints } from '@shared/domain/scoring';
 import type { LeaderboardEntryView } from '@shared/types';
 import { useSession } from '../../../core/auth/useSession';
@@ -43,7 +43,7 @@ export function MemberProfileModal({
   const canViewFull = Boolean(
     entry &&
       (entry.memberId === effectiveCurrentMemberId ||
-        (isScoreAuthoritySeat(user) && user?.capabilities.canApproveScores)),
+        Boolean(user?.capabilities.canApproveScores)),
   );
 
   const fullQuery = useQuery({
