@@ -161,6 +161,7 @@ describe('nourControllerReducer', () => {
     const dirtyState: NourControllerState = {
       isOpen: true,
       hasOpened: true,
+      isWide: true,
       pinnedMember: SAMPLE_MEMBER,
       initialDraft: 'Some draft',
       originRect: SAMPLE_RECT,
@@ -195,12 +196,25 @@ describe('nourControllerReducer', () => {
     expect(closed.hasOpened).toBe(true);
     expect(closed.originRect).toEqual(SAMPLE_RECT);
   });
+  it('TOGGLE_WIDE flips isWide and RESET_FOR_USER_CHANGE resets it to false', () => {
+    const expanded = nourControllerReducer(INITIAL_NOUR_CONTROLLER_STATE, {
+      type: 'TOGGLE_WIDE',
+    });
+    expect(expanded.isWide).toBe(true);
+
+    const compact = nourControllerReducer(expanded, { type: 'TOGGLE_WIDE' });
+    expect(compact.isWide).toBe(false);
+
+    const reset = nourControllerReducer(expanded, { type: 'RESET_FOR_USER_CHANGE' });
+    expect(reset.isWide).toBe(false);
+  });
 });
 
 describe('getExposedNourState', () => {
   const dirtyState: NourControllerState = {
     isOpen: true,
     hasOpened: true,
+    isWide: true,
     pinnedMember: SAMPLE_MEMBER,
     initialDraft: 'Draft for user-a',
     originRect: SAMPLE_RECT,

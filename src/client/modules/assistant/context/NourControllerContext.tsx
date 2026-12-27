@@ -17,6 +17,7 @@ export type { PinnedNourMember };
 export interface NourControllerState {
   isOpen: boolean;
   hasOpened: boolean;
+  isWide: boolean;
   pinnedMember: PinnedNourMember | null;
   initialDraft: string | null;
   originRect: MorphRect | null;
@@ -33,6 +34,7 @@ export type NourControllerAction =
       prompt?: string;
       originRect?: MorphRect | null;
     }
+  | { type: 'TOGGLE_WIDE' }
   | { type: 'CLEAR_PINNED_MEMBER' }
   | { type: 'CONSUME_INITIAL_DRAFT' }
   | { type: 'RESET_FOR_USER_CHANGE' };
@@ -40,6 +42,7 @@ export type NourControllerAction =
 export const INITIAL_NOUR_CONTROLLER_STATE: NourControllerState = {
   isOpen: false,
   hasOpened: false,
+  isWide: false,
   pinnedMember: null,
   initialDraft: null,
   originRect: null,
@@ -88,6 +91,11 @@ export function nourControllerReducer(
         originRect: action.originRect ?? null,
         closeReason: 'default',
       };
+    case 'TOGGLE_WIDE':
+      return {
+        ...state,
+        isWide: !state.isWide,
+      };
     case 'CLEAR_PINNED_MEMBER':
       return {
         ...state,
@@ -119,6 +127,7 @@ export interface NourControllerContextValue extends NourControllerState {
     member: PinnedNourMember,
     options?: { prompt?: string; originRect?: MorphRect | null },
   ) => void;
+  toggleWide: () => void;
   clearPinnedMember: () => void;
   consumeInitialDraft: () => void;
 }
@@ -173,6 +182,10 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const toggleWide = useCallback(() => {
+    dispatch({ type: 'TOGGLE_WIDE' });
+  }, []);
+
   const clearPinnedMember = useCallback(() => {
     dispatch({ type: 'CLEAR_PINNED_MEMBER' });
   }, []);
@@ -188,6 +201,7 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
       toggleNour,
       closeNour,
       attachMemberToNour,
+      toggleWide,
       clearPinnedMember,
       consumeInitialDraft,
     }),
@@ -197,6 +211,7 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
       toggleNour,
       closeNour,
       attachMemberToNour,
+      toggleWide,
       clearPinnedMember,
       consumeInitialDraft,
     ],

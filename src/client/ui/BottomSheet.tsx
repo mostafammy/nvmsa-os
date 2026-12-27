@@ -15,6 +15,10 @@ interface BottomSheetProps {
   subtitle?: string;
   onClose: () => void;
   originElement?: HTMLElement | null;
+  glass?: boolean;
+  offsetEndPx?: number;
+  disableEscape?: boolean;
+  disableFocusTrap?: boolean;
   children: ReactNode;
 }
 
@@ -78,6 +82,10 @@ export function BottomSheet({
   subtitle,
   onClose,
   originElement,
+  glass = false,
+  offsetEndPx = 0,
+  disableEscape = false,
+  disableFocusTrap = false,
   children,
 }: BottomSheetProps) {
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -93,7 +101,12 @@ export function BottomSheet({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
 
+  const disableEscapeRef = useRef(disableEscape);
+  const disableFocusTrapRef = useRef(disableFocusTrap);
+
   onCloseRef.current = onClose;
+  disableEscapeRef.current = disableEscape;
+  disableFocusTrapRef.current = disableFocusTrap;
 
   if (open && originElement !== undefined) {
     activeOriginRef.current = originElement;
@@ -172,12 +185,15 @@ export function BottomSheet({
           content.style.transform = 'translate3d(0, 0, 0)';
         }
 
-        backdrop.style.transition = `opacity 300ms ${ENTER_EASING}`;
+        backdrop.style.transition = `opacity 300ms ${ENTER_EASING}, padding-inline-end 420ms ${ENTER_EASING}, background-color 380ms ${ENTER_EASING}`;
         backdrop.style.opacity = '1';
 
         const settleTimer = window.setTimeout(() => {
           if (sheetRef.current) {
             clearMorphStyles(sheetRef.current, contentRef.current);
+          }
+          if (backdropRef.current) {
+            backdropRef.current.style.transition = '';
           }
           setPhase('open');
         }, MORPH_OPEN_MS + 20);
@@ -200,10 +216,13 @@ export function BottomSheet({
       panel.style.transition = `transform ${SHEET_OPEN_MS}ms ${ENTER_EASING}, opacity 260ms ${ENTER_EASING}`;
       panel.style.opacity = '1';
       panel.style.transform = 'translate3d(0, 0, 0) scale(1)';
-      backdrop.style.transition = `opacity 280ms ${ENTER_EASING}`;
+      backdrop.style.transition = `opacity 280ms ${ENTER_EASING}, padding-inline-end 420ms ${ENTER_EASING}, background-color 380ms ${ENTER_EASING}`;
       backdrop.style.opacity = '1';
 
       const timer = window.setTimeout(() => {
+        if (backdropRef.current) {
+          backdropRef.current.style.transition = '';
+        }
         setPhase('open');
       }, SHEET_OPEN_MS + 10);
       return () => window.clearTimeout(timer);
@@ -296,11 +315,13 @@ export function BottomSheet({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onCloseRef.current();
+        if (!disableEscapeRef.current && !event.defaultPrevented) {
+          onCloseRef.current();
+        }
         return;
       }
 
-      if (event.key !== 'Tab' || !sheetRef.current) return;
+      if (disableFocusTrapRef.current || event.key !== 'Tab' || !sheetRef.current) return;
       const focusables = Array.from(
         sheetRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
       );
@@ -362,16 +383,42 @@ export function BottomSheet({
 
   if (!rendered) return null;
 
+  const glassBackdropStyle = glass
+    ? {
+        backgroundColor: offsetEndPx > 0 ? 'rgb(0 0 0 / 0.28)' : 'rgb(0 0 0 / 0.38)',
+        backdropFilter: 'blur(10px) saturate(125%)',
+        WebkitBackdropFilter: 'blur(10px) saturate(125%)',
+        paddingInlineEnd: offsetEndPx > 0 ? `${offsetEndPx + 24}px` : undefined,
+        transition: prefersReducedMotion()
+          ? 'none'
+          : 'opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), padding-inline-end 420ms cubic-bezier(0.22, 1, 0.36, 1), background-color 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+      }
+    : undefined;
+
+  const glassSheetStyle = glass
+    ? {
+        backgroundColor: 'rgb(20 16 12 / 0.78)',
+        backgroundImage:
+          'linear-gradient(160deg, rgb(255 241 214 / 0.06), transparent 34%), radial-gradient(26rem 14rem at 0% 0%, rgb(229 162 36 / 0.14), transparent 70%)',
+        backdropFilter: 'blur(28px) saturate(165%)',
+        WebkitBackdropFilter: 'blur(28px) saturate(165%)',
+        borderColor: 'rgb(255 241 214 / 0.18)',
+        boxShadow:
+          '0 28px 80px -20px rgb(0 0 0 / 0.88), inset 0 1px 0 rgb(255 241 214 / 0.18), inset 0 0 0 1px rgb(246 196 83 / 0.06)',
+      }
+    : undefined;
+
   return createPortal(
     <div
       ref={backdropRef}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-6"
       role="dialog"
-      aria-modal="true"
+      aria-modal={disableFocusTrap ? undefined : 'true'}
       aria-label={title}
       style={{
         opacity: 0,
         willChange: 'opacity',
+        ...glassBackdropStyle,
         ...(keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : {}),
       }}
       onClick={() => onCloseRef.current()}
@@ -381,6 +428,7 @@ export function BottomSheet({
         className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
         style={{
           willChange: 'transform, opacity, width, height, left, top, border-radius',
+          ...glassSheetStyle,
           ...(dragOffsetY > 0
             ? {
                 transform: `translate3d(0, ${dragOffsetY}px, 0)`,

@@ -23,6 +23,7 @@ import {
 export type { MemberInspectorSeed, OpenMemberInspectorOptions };
 
 export interface MemberInspectorContextValue {
+  isOpen: boolean;
   openMemberInspector: (options: OpenMemberInspectorOptions) => void;
   closeMemberInspector: () => void;
 }
@@ -73,10 +74,11 @@ export function MemberInspectorProvider({
 
   const value = useMemo<MemberInspectorContextValue>(
     () => ({
+      isOpen: exposedState.open,
       openMemberInspector,
       closeMemberInspector,
     }),
-    [openMemberInspector, closeMemberInspector],
+    [exposedState.open, openMemberInspector, closeMemberInspector],
   );
 
   return (

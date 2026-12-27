@@ -1,4 +1,4 @@
-import { type JSX, useMemo, useState } from 'react';
+import { type JSX, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { History, Sparkles } from 'lucide-react';
@@ -80,6 +80,7 @@ interface MemberInspectorBodyProps {
   rules: readonly ScoringRuleView[];
   isLoadingRules: boolean;
   isLoadingFullMember: boolean;
+  isSideBySide: boolean;
   onClose: () => void;
 }
 
@@ -107,6 +108,7 @@ function MemberInspectorBody({
   rules,
   isLoadingRules,
   isLoadingFullMember,
+  isSideBySide,
   onClose,
 }: MemberInspectorBodyProps): JSX.Element {
   const navigate = useNavigate();
@@ -151,7 +153,9 @@ function MemberInspectorBody({
   ]);
 
   const handleAskNour = () => {
-    onClose();
+    if (!isSideBySide) {
+      onClose();
+    }
     attachMemberToNour({ memberId, fullName, orgUnitId });
   };
 
@@ -299,6 +303,20 @@ export function MemberInspectorSheet({
   onClose,
 }: MemberInspectorSheetProps): JSX.Element {
   const { user } = useSession();
+  const { isOpen: isNourOpen, isWide: isNourWide } = useNourController();
+  const [isWideDesktop, setIsWideDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false,
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleChange = () => setIsWideDesktop(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
+  const isSplitActive = isWideDesktop && open && isNourOpen;
+  const nourOffsetEndPx = isSplitActive ? (isNourWide ? 560 : 448) + 12 : 0;
 
   const userId = user?.id ?? 'anon';
   const memberId = request.memberId;
@@ -384,6 +402,10 @@ export function MemberInspectorSheet({
       originElement={request.originElement}
       title={fullName}
       subtitle={subtitleParts.join(' · ') || undefined}
+      glass
+      offsetEndPx={nourOffsetEndPx}
+      disableEscape={isSplitActive}
+      disableFocusTrap={isSplitActive}
     >
       <MemberInspectorBody
         key={requestKey}
@@ -406,6 +428,7 @@ export function MemberInspectorSheet({
         rules={rulesQuery.data?.rules ?? []}
         isLoadingRules={rulesQuery.isLoading}
         isLoadingFullMember={policy.canViewFull && fullQuery.isLoading}
+        isSideBySide={isWideDesktop}
         onClose={onClose}
       />
     </BottomSheet>

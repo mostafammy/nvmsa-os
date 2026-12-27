@@ -66,7 +66,7 @@ const GENIE_OPEN_EASE: [number, number, number, number] = [0.32, 0.02, 0.16, 1];
 const GENIE_CLOSE_EASE: [number, number, number, number] = [0.42, 0, 0.18, 1];
 const EXIT_EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1];
 const PANEL_SHADOW =
-  '0 24px 80px -20px rgb(0 0 0 / 0.92), inset 0 1px 0 rgb(255 241 214 / 0.08)';
+  '0 28px 80px -20px rgb(0 0 0 / 0.88), inset 0 1px 0 rgb(255 241 214 / 0.16), inset 0 0 0 1px rgb(246 196 83 / 0.06)';
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -82,9 +82,15 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const queryClient = useQueryClient();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { pinnedMember, initialDraft, clearPinnedMember, consumeInitialDraft } =
-    useNourController();
-  const { openMemberInspector } = useMemberInspector();
+  const {
+    pinnedMember,
+    initialDraft,
+    isWide: wide,
+    toggleWide,
+    clearPinnedMember,
+    consumeInitialDraft,
+  } = useNourController();
+  const { isOpen: isInspectorOpen, openMemberInspector } = useMemberInspector();
   const uiContext = useMemo(
     () => ({
       activeRoute: location.pathname,
@@ -116,9 +122,11 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
       consumeInitialDraft();
     }
   }, [open, initialDraft, consumeInitialDraft]);
-  const [wide, setWide] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
+  );
+  const [isWideDesktop, setIsWideDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false,
   );
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
     typeof window !== 'undefined'
@@ -135,23 +143,31 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
   const navigate = useNavigate();
 
+  const isSideBySide = isWideDesktop && open && isInspectorOpen;
+
   const handleInspectMember = (memberId: string) => {
-    onClose('default');
+    if (!isWideDesktop) {
+      onClose('default');
+    }
     openMemberInspector({ memberId });
   };
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 640px)');
+    const wideMq = window.matchMedia('(min-width: 1024px)');
     const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
     const handleChange = () => setIsDesktop(mq.matches);
+    const handleWideChange = () => setIsWideDesktop(wideMq.matches);
     const handleMotionChange = () => setPrefersReducedMotion(motionMq.matches);
     const handleResize = () =>
       setViewport({ width: window.innerWidth, height: window.innerHeight });
     mq.addEventListener('change', handleChange);
+    wideMq.addEventListener('change', handleWideChange);
     motionMq.addEventListener('change', handleMotionChange);
     window.addEventListener('resize', handleResize);
     return () => {
       mq.removeEventListener('change', handleChange);
+      wideMq.removeEventListener('change', handleWideChange);
       motionMq.removeEventListener('change', handleMotionChange);
       window.removeEventListener('resize', handleResize);
     };
@@ -403,25 +419,29 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
               key="nour-dialog-root"
               className="fixed inset-0 z-50"
               role="dialog"
-              aria-modal="true"
+              aria-modal={isSideBySide ? undefined : 'true'}
               aria-label="Nour NVMSA Assistant"
+              style={isSideBySide ? { pointerEvents: 'none' } : undefined}
             >
-              {/* Backdrop: symmetric gentle fade */}
+              {/* Backdrop: symmetric gentle fade; transparent & pass-through in desktop side-by-side mode */}
               <m.div
                 key="nour-backdrop"
                 initial={{ opacity: 0 }}
                 animate={{
-                  opacity: 1,
-                  transition: { duration: prefersReducedMotion ? 0.14 : 0.48, ease: GENIE_OPEN_EASE },
+                  opacity: isSideBySide ? 0 : 1,
+                  transition: { duration: prefersReducedMotion ? 0.14 : 0.42, ease: GENIE_OPEN_EASE },
                 }}
                 exit={{
                   opacity: 0,
-                  transition: { duration: prefersReducedMotion ? 0.14 : 0.48, ease: GENIE_CLOSE_EASE },
+                  transition: { duration: prefersReducedMotion ? 0.14 : 0.36, ease: GENIE_CLOSE_EASE },
                 }}
                 onClick={() => onClose('default')}
                 className="fixed inset-0"
                 style={{
                   backgroundColor: isDesktop ? 'rgb(0 0 0 / 0.28)' : 'rgb(0 0 0 / 0.62)',
+                  backdropFilter: isDesktop && !isSideBySide ? 'blur(8px) saturate(120%)' : undefined,
+                  WebkitBackdropFilter: isDesktop && !isSideBySide ? 'blur(8px) saturate(120%)' : undefined,
+                  pointerEvents: isSideBySide ? 'none' : 'auto',
                   willChange: 'opacity',
                 }}
                 aria-hidden="true"
@@ -451,16 +471,20 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                         top: '0.75rem',
                         right: '0.75rem',
                         bottom: '0.75rem',
+                        pointerEvents: 'auto',
                         width: wide
                           ? 'min(560px, calc(100vw - 1.5rem))'
                           : 'min(448px, calc(100vw - 1.5rem))',
-                        transition: 'width 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        transition: prefersReducedMotion
+                          ? 'none'
+                          : 'width 420ms cubic-bezier(0.22, 1, 0.36, 1)',
                       }
                     : {
                         left: 0,
                         right: 0,
                         bottom: 0,
                         height: '90dvh',
+                        pointerEvents: 'auto',
                         ...(keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : {}),
                       }
                 }
@@ -530,10 +554,12 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                   className="relative flex h-full w-full flex-col border"
                   style={{
                     borderRadius: panelBorderRadius,
-                    borderColor: 'rgb(255 241 214 / 0.16)',
-                    backgroundColor: '#120f0c',
+                    borderColor: 'rgb(255 241 214 / 0.18)',
+                    backgroundColor: 'rgb(20 16 12 / 0.76)',
+                    backdropFilter: 'blur(28px) saturate(165%)',
+                    WebkitBackdropFilter: 'blur(28px) saturate(165%)',
                     backgroundImage:
-                      'radial-gradient(24rem 11rem at 18% 0%, rgb(229 162 36 / 0.14), transparent 72%)',
+                      'linear-gradient(160deg, rgb(255 241 214 / 0.055), transparent 36%), radial-gradient(24rem 11rem at 18% 0%, rgb(229 162 36 / 0.16), transparent 72%)',
                     overflow: 'hidden',
                     willChange: prefersReducedMotion ? 'opacity' : 'clip-path, opacity',
                   }}
@@ -678,7 +704,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                       <button
                         type="button"
                         data-dock-item
-                        onClick={() => setWide((prev) => !prev)}
+                        onClick={toggleWide}
                         aria-label={wide ? 'Use compact width' : 'Expand panel width'}
                         title={wide ? 'Use compact width' : 'Expand panel width'}
                         className="press inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-white/[0.08] hover:text-ink"
