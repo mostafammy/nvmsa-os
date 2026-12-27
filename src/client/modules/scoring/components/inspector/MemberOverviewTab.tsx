@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, m } from 'motion/react';
-import { RotateCcw } from 'lucide-react';
+import { Check, Copy, RotateCcw } from 'lucide-react';
 import {
   getOrgUnitBadgeClass,
   type ScoringAggregationMode,
@@ -70,11 +70,26 @@ export function MemberOverviewTab({
 
   const [reversingId, setReversingId] = useState<string | null>(null);
   const [reversalReason, setReversalReason] = useState('');
+  const [copiedField, setCopiedField] = useState<'id' | 'email' | null>(null);
 
   useEffect(() => {
     setReversingId(null);
     setReversalReason('');
+    setCopiedField(null);
   }, [memberId]);
+
+  const handleCopyMeta = async (field: 'id' | 'email', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      pushToast(`Copied ${field === 'id' ? 'member ID' : 'email'}`, 'success');
+      window.setTimeout(() => {
+        setCopiedField((prev) => (prev === field ? null : prev));
+      }, 1500);
+    } catch {
+      pushToast('Could not copy to clipboard', 'error');
+    }
+  };
 
   const reversedIds = useMemo(
     () => getReversedEntryIds(fullCard?.history ?? []),
@@ -161,10 +176,35 @@ export function MemberOverviewTab({
       </div>
 
       {policy.canViewFull && fullCard?.member && (
-        <div className="rounded-xl border border-line bg-elevated px-3.5 py-2.5 text-[12px] text-muted">
-          <span className="font-mono text-ink-soft">{fullCard.member.id}</span>
-          <span className="text-muted"> · </span>
-          <span className="truncate">{fullCard.member.email}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated px-3.5 py-2 text-[12px] text-muted">
+          <button
+            type="button"
+            onClick={() => void handleCopyMeta('id', fullCard.member!.id)}
+            title="Copy member ID"
+            aria-label={`Copy member ID ${fullCard.member.id}`}
+            className="press inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 font-mono text-ink-soft transition-colors hover:bg-white/[0.08] hover:text-ink"
+          >
+            <span>{fullCard.member.id}</span>
+            {copiedField === 'id' ? (
+              <Check className="h-3.5 w-3.5 text-brand-text" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyMeta('email', fullCard.member!.email)}
+            title="Copy email"
+            aria-label={`Copy email ${fullCard.member.email}`}
+            className="press inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 text-ink-soft transition-colors hover:bg-white/[0.08] hover:text-ink"
+          >
+            <span className="truncate">{fullCard.member.email}</span>
+            {copiedField === 'email' ? (
+              <Check className="h-3.5 w-3.5 shrink-0 text-brand-text" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+            )}
+          </button>
         </div>
       )}
 
@@ -207,7 +247,22 @@ export function MemberOverviewTab({
               No score entries recorded yet for {fullCard.period}.
             </p>
           ) : (
-            <div className="space-y-2">
+            <div
+              className="space-y-2"
+              style={{
+                maxHeight: '340px',
+                overflowY: 'auto',
+                paddingBlock: '2px',
+                maskImage:
+                  fullCard.history.length > 4
+                    ? 'linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%)'
+                    : undefined,
+                WebkitMaskImage:
+                  fullCard.history.length > 4
+                    ? 'linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%)'
+                    : undefined,
+              }}
+            >
               {fullCard.history.map((item) => {
                 const isReversed = reversedIds.has(item.id);
                 const canReverse = isLedgerEntryReversible(
@@ -264,6 +319,8 @@ export function MemberOverviewTab({
                           <button
                             type="button"
                             aria-expanded={isConfirming}
+                            aria-controls={`reverse-panel-${item.id}`}
+                            aria-label={`Reverse ${item.eventTitle ?? item.category}`}
                             disabled={reverseMutation.isPending}
                             onClick={() => handleToggleReverse(item.id)}
                             className={`press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
@@ -281,7 +338,12 @@ export function MemberOverviewTab({
 
                     <AnimatePresence initial={false}>
                       {isConfirming && (
-                        <m.div
+                        <m.form
+                          id={`reverse-panel-${item.id}`}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleConfirmReverse(item.id);
+                          }}
                           initial={{ opacity: 0, y: -4 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -4 }}
@@ -321,15 +383,15 @@ export function MemberOverviewTab({
                               Cancel
                             </Button>
                             <Button
+                              type="submit"
                               variant="danger"
                               size="sm"
                               disabled={!canConfirmReverse || reverseMutation.isPending}
-                              onClick={() => handleConfirmReverse(item.id)}
                             >
                               {reverseMutation.isPending ? 'Reversing…' : 'Confirm Reverse'}
                             </Button>
                           </div>
-                        </m.div>
+                        </m.form>
                       )}
                     </AnimatePresence>
                   </div>
@@ -343,7 +405,22 @@ export function MemberOverviewTab({
               No public approved activity recorded yet for {publicCard.period}.
             </p>
           ) : (
-            <div className="space-y-2">
+            <div
+              className="space-y-2"
+              style={{
+                maxHeight: '340px',
+                overflowY: 'auto',
+                paddingBlock: '2px',
+                maskImage:
+                  publicCard.history.length > 4
+                    ? 'linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%)'
+                    : undefined,
+                WebkitMaskImage:
+                  publicCard.history.length > 4
+                    ? 'linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%)'
+                    : undefined,
+              }}
+            >
               {publicCard.history.map((item) => (
                 <div
                   key={item.id}

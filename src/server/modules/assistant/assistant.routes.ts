@@ -121,6 +121,7 @@ function createAssistantContainer(env: Env) {
   const contextSearchService = createDefaultContextSearchService({
     registryRepo: scoringRepo,
     ruleRepo: scoringRepo,
+    readRepo: scoringRepo,
   });
 
   return {

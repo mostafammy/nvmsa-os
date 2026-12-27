@@ -10,12 +10,19 @@ import {
 import { AnimatePresence, m } from 'motion/react';
 import { Building2, Check, Scale, Search, User } from 'lucide-react';
 import { getOrgUnitBadgeClass, MAX_ATTACHED_CONTEXTS } from '@shared/constants';
+import { formatPoints } from '@shared/domain/scoring';
 import type { AssistantContextItem, AssistantContextKind } from '@shared/types';
 import { Badge } from '../../../ui/Badge';
 import { useContextSearch } from '../hooks/useContextSearch';
 
 const POPOVER_SHADOW = '0 18px 48px -12px rgb(0 0 0 / 0.92)';
 const UI_EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1];
+
+const KIND_SECTION_LABELS: Record<AssistantContextKind, string> = {
+  member: 'MEMBERS',
+  rule: 'RULES',
+  unit: 'UNITS',
+};
 
 const KIND_FILTERS: readonly {
   id: 'all' | AssistantContextKind;
@@ -524,6 +531,15 @@ export function ContextPickerPopover({
               style={{
                 maxHeight: '264px',
                 overflowY: 'auto',
+                paddingBlock: '2px',
+                maskImage:
+                  visibleItems.length > 5
+                    ? 'linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%)'
+                    : undefined,
+                WebkitMaskImage:
+                  visibleItems.length > 5
+                    ? 'linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%)'
+                    : undefined,
               }}
             >
               {visibleItems.map((item, index) => {
@@ -533,73 +549,106 @@ export function ContextPickerPopover({
                 const isDisabled = atCapacity && !isAttached;
                 const optionId = `${baseId}-option-${index}`;
                 const badgeText = item.badge ?? item.meta?.orgUnitId;
+                const prevKind = index > 0 ? visibleItems[index - 1]?.kind : undefined;
+                const showSectionHeader = activeKind === 'all' && item.kind !== prevKind;
+                const memberRank = item.kind === 'member' ? item.meta?.rank : undefined;
+                const memberPointsX100 =
+                  item.kind === 'member' ? item.meta?.pointsX100 : undefined;
 
                 return (
-                  <button
-                    key={key}
-                    ref={(node) => {
-                      optionRefs.current[index] = node;
-                    }}
-                    id={optionId}
-                    type="button"
-                    role="option"
-                    aria-selected={isActive}
-                    aria-disabled={isDisabled}
-                    onMouseEnter={() => onActiveIndexChange(index)}
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => handleSelectItem(item)}
-                    className={`press flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-start transition-colors ${
-                      isActive
-                        ? 'border-brand-glow/30 bg-brand-soft'
-                        : 'hover:bg-white/[0.08]'
-                    }`}
-                    style={{
-                      borderColor: isActive
-                        ? 'rgb(246 196 83 / 0.32)'
-                        : 'transparent',
-                      opacity: isDisabled ? 0.48 : 1,
-                      cursor: isDisabled ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    <span
-                      className="flex min-w-0 items-center"
-                      style={{ gap: '0.625rem' }}
+                  <div key={key}>
+                    {showSectionHeader && (
+                      <div
+                        role="presentation"
+                        className="px-2 font-mono text-[12px] font-medium text-muted"
+                        style={{
+                          position: 'sticky',
+                          top: 0,
+                          zIndex: 1,
+                          fontSize: '10px',
+                          letterSpacing: '0.06em',
+                          paddingTop: index === 0 ? '2px' : '8px',
+                          paddingBottom: '4px',
+                          backgroundColor: 'rgb(20 16 12 / 0.92)',
+                        }}
+                      >
+                        {KIND_SECTION_LABELS[item.kind]}
+                      </div>
+                    )}
+                    <button
+                      ref={(node) => {
+                        optionRefs.current[index] = node;
+                      }}
+                      id={optionId}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      aria-disabled={isDisabled}
+                      onMouseEnter={() => onActiveIndexChange(index)}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => handleSelectItem(item)}
+                      className={`press flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-start transition-colors ${
+                        isActive
+                          ? 'border-brand-glow/30 bg-brand-soft'
+                          : 'hover:bg-white/[0.08]'
+                      }`}
+                      style={{
+                        borderColor: isActive
+                          ? 'rgb(246 196 83 / 0.32)'
+                          : 'transparent',
+                        opacity: isDisabled ? 0.48 : 1,
+                        cursor: isDisabled ? 'not-allowed' : 'pointer',
+                      }}
                     >
-                      {renderKindIconWell(item)}
-                      <span className="min-w-0">
-                        <span
-                          dir="auto"
-                          className="truncate text-[13px] font-medium leading-snug text-ink"
-                          style={{ display: 'block' }}
-                        >
-                          {renderHighlightedText(item.label, query)}
-                        </span>
-                        {item.subtitle ? (
+                      <span
+                        className="flex min-w-0 items-center"
+                        style={{ gap: '0.625rem' }}
+                      >
+                        {renderKindIconWell(item)}
+                        <span className="min-w-0">
                           <span
                             dir="auto"
-                            className="truncate text-[12px] leading-snug text-muted"
+                            className="truncate text-[13px] font-medium leading-snug text-ink"
                             style={{ display: 'block' }}
                           >
-                            {renderHighlightedText(item.subtitle, query)}
+                            {renderHighlightedText(item.label, query)}
                           </span>
+                          {item.subtitle ? (
+                            <span
+                              dir="auto"
+                              className="truncate text-[12px] leading-snug text-muted"
+                              style={{ display: 'block' }}
+                            >
+                              {renderHighlightedText(item.subtitle, query)}
+                            </span>
+                          ) : null}
+                        </span>
+                      </span>
+
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {memberPointsX100 !== undefined && (
+                          <span
+                            className="font-mono text-[12px] text-ink-soft tabular-nums"
+                            style={{ fontSize: '11px' }}
+                          >
+                            {memberRank ? `#${memberRank} · ` : ''}
+                            {formatPoints(memberPointsX100)}
+                          </span>
+                        )}
+                        {badgeText ? (
+                          <Badge className={getItemBadgeClass(item)}>
+                            {badgeText}
+                          </Badge>
+                        ) : null}
+                        {isAttached ? (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-brand-text"
+                            aria-label="Attached"
+                          />
                         ) : null}
                       </span>
-                    </span>
-
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {badgeText ? (
-                        <Badge className={getItemBadgeClass(item)}>
-                          {badgeText}
-                        </Badge>
-                      ) : null}
-                      {isAttached ? (
-                        <Check
-                          className="h-3.5 w-3.5 shrink-0 text-brand-text"
-                          aria-label="Attached"
-                        />
-                      ) : null}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
             </div>

@@ -811,9 +811,12 @@ export function PromptInput({
         } ${disabled ? 'opacity-60' : ''}`}
         style={{
           borderRadius: isExpanded ? '20px' : '25px',
-          boxShadow: isExpanded
-            ? '0 0 0 3px rgb(246 196 83 / 0.14), 0 12px 28px -16px rgb(0 0 0 / 0.8)'
-            : 'none',
+          boxShadow:
+            openPopover === 'context'
+              ? '0 0 0 3px rgb(246 196 83 / 0.24), 0 14px 32px -14px rgb(229 162 36 / 0.45)'
+              : isExpanded
+                ? '0 0 0 3px rgb(246 196 83 / 0.14), 0 12px 28px -16px rgb(0 0 0 / 0.8)'
+                : 'none',
           transition: `border-color 180ms ease, background-color 180ms ease, border-radius 260ms ${STRUCTURAL_EASE}, box-shadow 220ms ease`,
         }}
       >

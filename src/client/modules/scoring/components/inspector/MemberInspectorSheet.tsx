@@ -1,9 +1,9 @@
 import { type JSX, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { History, Sparkles } from 'lucide-react';
+import { Check, History, Sparkles } from 'lucide-react';
 import { LazyMotion, MotionConfig } from 'motion/react';
-import type { ScoringAggregationMode } from '@shared/constants';
+import { MAX_ATTACHED_CONTEXTS, type ScoringAggregationMode } from '@shared/constants';
 import type {
   MemberScorecardResponse,
   PillarTotalsView,
@@ -11,6 +11,7 @@ import type {
   ScoringMemberView,
   ScoringRuleView,
 } from '@shared/types';
+import { useToast } from '../../../../app/providers';
 import { useSession } from '../../../../core/auth/useSession';
 import { useSlidingPill } from '../../../../core/motion/useSlidingPill';
 import { BottomSheet } from '../../../../ui/BottomSheet';
@@ -81,6 +82,7 @@ interface MemberInspectorBodyProps {
   isLoadingRules: boolean;
   isLoadingFullMember: boolean;
   isSideBySide: boolean;
+  onMemberSaved?: (updated: ScoringMemberView) => void;
   onClose: () => void;
 }
 
@@ -109,16 +111,25 @@ function MemberInspectorBody({
   isLoadingRules,
   isLoadingFullMember,
   isSideBySide,
+  onMemberSaved,
   onClose,
 }: MemberInspectorBodyProps): JSX.Element {
   const navigate = useNavigate();
-  const { attachMemberToNour } = useNourController();
+  const { pushToast } = useToast();
+  const { attachedContexts, attachMemberToNour } = useNourController();
 
   const [requestedTab, setRequestedTab] = useState<MemberInspectorTabId>(
     request.initialTab ?? 'overview',
   );
   const [savedMemberOverride, setSavedMemberOverride] =
     useState<ScoringMemberView | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = window.setTimeout(() => setJustSaved(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [justSaved]);
 
   const activeTab = resolveEffectiveInspectorTab(policy, requestedTab);
   const { containerRef: tabsRef, registerItem, pillStyle } = useSlidingPill(activeTab);
@@ -137,10 +148,10 @@ function MemberInspectorBody({
   });
 
   const editableMember: ScoringMemberView | null = useMemo(() => {
-    if (fullCard?.member) return fullCard.member;
     if (savedMemberOverride && savedMemberOverride.id === memberId) {
       return savedMemberOverride;
     }
+    if (fullCard?.member) return fullCard.member;
     const fromRegistry = registryQuery.data?.members.find((m) => m.id === memberId);
     if (fromRegistry) return fromRegistry;
     return request.memberSeed ?? null;
@@ -152,11 +163,25 @@ function MemberInspectorBody({
     request.memberSeed,
   ]);
 
-  const handleAskNour = () => {
+  const isMemberAttached = attachedContexts.some(
+    (item) => item.kind === 'member' && item.id === memberId,
+  );
+  const isContextFullForMember =
+    !isMemberAttached && attachedContexts.length >= MAX_ATTACHED_CONTEXTS;
+
+  const handleAskNour = (replaceOldest = false) => {
     if (!isSideBySide) {
       onClose();
     }
-    attachMemberToNour({ memberId, fullName, orgUnitId });
+    attachMemberToNour({ memberId, fullName, orgUnitId }, { replaceOldest });
+    if (isContextFullForMember && !replaceOldest) {
+      pushToast(
+        '5/5 contexts attached — click Replace Oldest to pin this member',
+        'error',
+      );
+    } else if (replaceOldest) {
+      pushToast(`Pinned ${fullName} (replaced oldest context)`, 'success');
+    }
   };
 
   const handleOpenAuditLog = () => {
@@ -173,11 +198,20 @@ function MemberInspectorBody({
               {policy.canUseNour && (
                 <button
                   type="button"
-                  onClick={handleAskNour}
+                  onClick={() => handleAskNour(false)}
                   className="press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-brand-glow/30 bg-brand-soft px-3 text-[12px] font-medium text-brand-text transition-colors hover:bg-white/[0.08]"
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ask Nour</span>
+                  <span>{isMemberAttached ? 'Show in Nour' : 'Ask Nour'}</span>
+                </button>
+              )}
+              {policy.canUseNour && isContextFullForMember && (
+                <button
+                  type="button"
+                  onClick={() => handleAskNour(true)}
+                  className="press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-elevated px-3 text-[12px] font-medium text-brand-text transition-colors hover:bg-white/[0.08]"
+                >
+                  <span>Replace Oldest</span>
                 </button>
               )}
               {policy.canViewAudit && (
@@ -189,6 +223,15 @@ function MemberInspectorBody({
                   <History className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Audit Log</span>
                 </button>
+              )}
+              {justSaved && (
+                <span
+                  role="status"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-brand-glow/30 bg-brand-soft px-2.5 text-[12px] font-medium text-brand-text"
+                >
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Saved</span>
+                </span>
               )}
             </div>
           )}
@@ -267,6 +310,8 @@ function MemberInspectorBody({
                 idPrefix="inspector-edit"
                 onSaved={(updated) => {
                   setSavedMemberOverride(updated);
+                  onMemberSaved?.(updated);
+                  setJustSaved(true);
                   setRequestedTab('overview');
                 }}
                 onCancel={() => setRequestedTab('overview')}
@@ -304,6 +349,7 @@ export function MemberInspectorSheet({
 }: MemberInspectorSheetProps): JSX.Element {
   const { user } = useSession();
   const { isOpen: isNourOpen, isWide: isNourWide } = useNourController();
+  const [headerOverride, setHeaderOverride] = useState<ScoringMemberView | null>(null);
   const [isWideDesktop, setIsWideDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false,
   );
@@ -366,13 +412,18 @@ export function MemberInspectorSheet({
     request.seed?.approvedEntryCount ??
     0;
 
+  const matchedHeaderOverride =
+    headerOverride && headerOverride.id === memberId ? headerOverride : null;
+
   const fullName =
+    matchedHeaderOverride?.fullName ??
     fullCard?.member?.fullName ??
     publicCard?.member?.fullName ??
     request.memberSeed?.fullName ??
     request.seed?.fullName ??
     'Member Profile';
   const orgUnitId =
+    matchedHeaderOverride?.orgUnitId ??
     fullCard?.member?.orgUnitId ??
     publicCard?.member?.orgUnitId ??
     request.memberSeed?.orgUnitId ??
@@ -429,6 +480,7 @@ export function MemberInspectorSheet({
         isLoadingRules={rulesQuery.isLoading}
         isLoadingFullMember={policy.canViewFull && fullQuery.isLoading}
         isSideBySide={isWideDesktop}
+        onMemberSaved={setHeaderOverride}
         onClose={onClose}
       />
     </BottomSheet>

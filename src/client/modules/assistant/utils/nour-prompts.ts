@@ -1,3 +1,5 @@
+import type { AssistantContextItem } from '@shared/types';
+
 export interface NourModelOption {
   readonly id: string;
   readonly label: string;
@@ -170,6 +172,95 @@ export function getMemberScopedQuickPrompts(
   ];
 
   return [...basePrompts, ...authorityPrompts];
+}
+
+export function getContextScopedQuickPrompts(
+  items: readonly AssistantContextItem[],
+  canPrepareChanges: boolean,
+): readonly NourQuickPrompt[] {
+  const firstMember = items.find((item) => item.kind === 'member');
+  const firstRule = items.find((item) => item.kind === 'rule');
+  const firstUnit = items.find((item) => item.kind === 'unit');
+
+  if (firstMember && firstRule) {
+    const rulePoints = firstRule.badge ? ` (${firstRule.badge})` : '';
+    const prompts: NourQuickPrompt[] = [
+      {
+        id: 'combo-explain-rule',
+        label: `Explain ${firstRule.label} for ${firstMember.label}`,
+        prompt: `Explain how scoring rule ${firstRule.meta?.ruleCode ?? firstRule.id} (${firstRule.label}${rulePoints}) applies to ${firstMember.id} (${firstMember.label})`,
+        description: 'Eligibility, pillar impact & history check',
+        dir: 'auto',
+      },
+    ];
+    if (canPrepareChanges) {
+      prompts.unshift({
+        id: 'combo-draft-score',
+        label: `Draft ${firstRule.badge ?? 'pts'} for ${firstMember.label}`,
+        prompt: `Prepare a score change for ${firstMember.id} (${firstMember.label}) using rule ${firstRule.meta?.ruleCode ?? firstRule.id} (${firstRule.label}${rulePoints})`,
+        description: 'Confirmation-gated review card',
+        dir: 'auto',
+      });
+    }
+    prompts.push(
+      ...getMemberScopedQuickPrompts(
+        {
+          memberId: firstMember.id,
+          fullName: firstMember.label,
+          orgUnitId: firstMember.meta?.orgUnitId ?? firstMember.badge,
+        },
+        canPrepareChanges,
+      ).slice(0, 3),
+    );
+    return prompts;
+  }
+
+  if (firstMember) {
+    return getMemberScopedQuickPrompts(
+      {
+        memberId: firstMember.id,
+        fullName: firstMember.label,
+        orgUnitId: firstMember.meta?.orgUnitId ?? firstMember.badge,
+      },
+      canPrepareChanges,
+    );
+  }
+
+  if (firstUnit) {
+    const code = firstUnit.meta?.orgUnitId ?? firstUnit.id;
+    return [
+      {
+        id: 'unit-standings',
+        label: `Summarize ${code} standings`,
+        prompt: `Summarize the current leaderboard standings for ${code}`,
+        description: `Top members & totals in ${firstUnit.subtitle ?? code}`,
+      },
+      {
+        id: 'unit-top-ar',
+        label: `ترتيب ${code}`,
+        prompt: `اعرض ترتيب وأفضل أعضاء ${code} حالياً`,
+        description: 'ملخص اللجنة بالعربية',
+        dir: 'rtl',
+      },
+      ...BASE_QUICK_PROMPTS.slice(2),
+    ];
+  }
+
+  if (firstRule) {
+    const ruleCode = firstRule.meta?.ruleCode ?? firstRule.id;
+    return [
+      {
+        id: 'rule-explain',
+        label: `Explain ${firstRule.label}`,
+        prompt: `Explain scoring rule ${ruleCode} (${firstRule.label}) and when it applies`,
+        description: firstRule.subtitle ?? 'Rule weight, pillar & modifiers',
+        dir: 'auto',
+      },
+      ...getNourQuickPrompts(canPrepareChanges).slice(0, 4),
+    ];
+  }
+
+  return getNourQuickPrompts(canPrepareChanges);
 }
 
 export function detectSpeechLang(text: string): string {

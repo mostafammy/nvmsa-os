@@ -6,7 +6,10 @@ import type {
   ScoringMemberView,
   SeatSessionUser,
 } from '@shared/types';
-import type { IMemberRegistryRepository } from '../../scoring/repositories/scoring.repository.types';
+import type {
+  IMemberRegistryRepository,
+  IScoringReadRepository,
+} from '../../scoring/repositories/scoring.repository.types';
 import { projectMember } from '../../scoring/scoring.projectors';
 import {
   buildMemberDirectoryIndex,
@@ -96,11 +99,17 @@ function scoreDirectMemberFields(
   return best;
 }
 
+interface MemberStandingPreview {
+  readonly rank: number;
+  readonly pointsX100: number;
+}
+
 function toMemberContextHit(
   member: ScoringMemberView,
   score: number,
   matchedField: AssistantContextMatchField,
   includeEmail: boolean,
+  standing?: MemberStandingPreview,
 ): AssistantContextSearchHit {
   return {
     item: {
@@ -114,6 +123,7 @@ function toMemberContextHit(
       meta: {
         orgUnitId: member.orgUnitId,
         membershipStatus: member.membershipStatus,
+        ...(standing ? { rank: standing.rank, pointsX100: standing.pointsX100 } : {}),
       },
     },
     score: Math.min(1, Math.max(0, score)),
@@ -124,7 +134,44 @@ function toMemberContextHit(
 export class MemberContextSearchProvider implements ContextSearchProvider {
   readonly kind = 'member' as const;
 
-  constructor(private readonly registryRepo: IMemberRegistryRepository) {}
+  constructor(
+    private readonly registryRepo: IMemberRegistryRepository,
+    private readonly readRepo?: Pick<IScoringReadRepository, 'getLcPolicy' | 'listLeaderboard'>,
+  ) {}
+
+  private async loadStandings(
+    actor: SeatSessionUser,
+  ): Promise<ReadonlyMap<string, MemberStandingPreview>> {
+    const standings = new Map<string, MemberStandingPreview>();
+    if (!this.readRepo) return standings;
+
+    try {
+      const lcPolicy = await this.readRepo.getLcPolicy();
+      const leaderboard = await this.readRepo.listLeaderboard({
+        period: lcPolicy.activeScoringPeriod,
+        aggregationMode: lcPolicy.scoringAggregationMode,
+        limit: MAX_DIRECTORY_FETCH,
+        offset: 0,
+      });
+      const canSeePrivateTotals = Boolean(
+        isScoreAuthoritySeat(actor) && actor.capabilities.canApproveScores,
+      );
+
+      leaderboard.rows.forEach((row, index) => {
+        const activePointsX100 =
+          lcPolicy.scoringAggregationMode === 'WEIGHTED_PILLAR'
+            ? row.summary.weightedTotalX100
+            : row.summary.rawTotalX100;
+        standings.set(row.member.id, {
+          rank: index + 1,
+          pointsX100: canSeePrivateTotals ? activePointsX100 : row.summary.publicTotalX100,
+        });
+      });
+    } catch {
+      // Standing preview is best-effort enrichment; search still works if summary fetch fails.
+    }
+    return standings;
+  }
 
   canSearch(actor: SeatSessionUser): boolean {
     return Boolean(actor);
@@ -153,10 +200,13 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
       return { hits: [], total: 0 };
     }
 
-    const rows = await this.registryRepo.listMembers({
-      includeInactive: false,
-      limit: MAX_DIRECTORY_FETCH,
-    });
+    const [rows, standings] = await Promise.all([
+      this.registryRepo.listMembers({
+        includeInactive: false,
+        limit: MAX_DIRECTORY_FETCH,
+      }),
+      this.loadStandings(actor),
+    ]);
     const activeMembers = rows
       .filter((row) => row.isActive)
       .map(projectMember)
@@ -167,7 +217,9 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
         total: activeMembers.length,
         hits: activeMembers
           .slice(0, limit)
-          .map((member) => toMemberContextHit(member, 1.0, 'name', includeEmail)),
+          .map((member) =>
+            toMemberContextHit(member, 1.0, 'name', includeEmail, standings.get(member.id)),
+          ),
       };
     }
 
@@ -233,7 +285,13 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
       hits: sorted
         .slice(0, limit)
         .map(({ member, match }) =>
-          toMemberContextHit(member, match.score, match.matchedField, includeEmail),
+          toMemberContextHit(
+            member,
+            match.score,
+            match.matchedField,
+            includeEmail,
+            standings.get(member.id),
+          ),
         ),
     };
   }

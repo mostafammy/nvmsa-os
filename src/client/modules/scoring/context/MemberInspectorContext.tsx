@@ -24,6 +24,7 @@ export type { MemberInspectorSeed, OpenMemberInspectorOptions };
 
 export interface MemberInspectorContextValue {
   isOpen: boolean;
+  activeMemberId: string | null;
   openMemberInspector: (options: OpenMemberInspectorOptions) => void;
   closeMemberInspector: () => void;
 }
@@ -72,13 +73,16 @@ export function MemberInspectorProvider({
     dispatch({ type: 'CLOSE' });
   }, []);
 
+  const activeMemberId = exposedState.open ? exposedState.request?.memberId ?? null : null;
+
   const value = useMemo<MemberInspectorContextValue>(
     () => ({
       isOpen: exposedState.open,
+      activeMemberId,
       openMemberInspector,
       closeMemberInspector,
     }),
-    [exposedState.open, openMemberInspector, closeMemberInspector],
+    [exposedState.open, activeMemberId, openMemberInspector, closeMemberInspector],
   );
 
   return (

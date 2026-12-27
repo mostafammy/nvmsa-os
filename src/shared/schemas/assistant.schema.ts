@@ -259,6 +259,7 @@ export const AssistantContextItemMetaSchema = z.object({
   ruleCode: z.string().trim().max(80).optional(),
   pillar: z.enum(SCORING_PILLARS).optional(),
   pointsX100: z.number().int().optional(),
+  rank: z.number().int().positive().optional(),
   membershipStatus: z.string().trim().max(32).optional(),
 });
 

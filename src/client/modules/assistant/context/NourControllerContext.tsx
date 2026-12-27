@@ -38,6 +38,7 @@ export type NourControllerAction =
       member: PinnedNourMember;
       prompt?: string;
       originRect?: MorphRect | null;
+      replaceOldest?: boolean;
     }
   | { type: 'TOGGLE_WIDE' }
   | { type: 'CLEAR_PINNED_MEMBER' }
@@ -165,19 +166,27 @@ export function nourControllerReducer(
             ...state,
             attachedContexts: [],
           };
-    case 'ATTACH_MEMBER':
+    case 'ATTACH_MEMBER': {
+      const nextItem = memberToContextItem(action.member);
+      const exists = state.attachedContexts.some(
+        (existing) => existing.kind === 'member' && existing.id === nextItem.id,
+      );
+      const baseContexts =
+        action.replaceOldest &&
+        !exists &&
+        state.attachedContexts.length >= MAX_ATTACHED_CONTEXTS
+          ? state.attachedContexts.slice(1)
+          : state.attachedContexts;
       return {
         ...state,
         isOpen: true,
         hasOpened: true,
-        attachedContexts: upsertAttachedContext(
-          state.attachedContexts,
-          memberToContextItem(action.member),
-        ),
+        attachedContexts: upsertAttachedContext(baseContexts, nextItem),
         initialDraft: action.prompt ?? null,
         originRect: action.originRect ?? null,
         closeReason: 'default',
       };
+    }
     case 'TOGGLE_WIDE':
       return {
         ...state,
@@ -225,7 +234,11 @@ export interface NourControllerContextValue extends NourControllerState {
   clearContexts: () => void;
   attachMemberToNour: (
     member: PinnedNourMember,
-    options?: { prompt?: string; originRect?: MorphRect | null },
+    options?: {
+      prompt?: string;
+      originRect?: MorphRect | null;
+      replaceOldest?: boolean;
+    },
   ) => void;
   toggleWide: () => void;
   clearPinnedMember: () => void;
@@ -285,13 +298,18 @@ export function NourControllerProvider({ children }: { children: ReactNode }) {
   const attachMemberToNour = useCallback(
     (
       member: PinnedNourMember,
-      options?: { prompt?: string; originRect?: MorphRect | null },
+      options?: {
+        prompt?: string;
+        originRect?: MorphRect | null;
+        replaceOldest?: boolean;
+      },
     ) => {
       dispatch({
         type: 'ATTACH_MEMBER',
         member,
         prompt: options?.prompt,
         originRect: options?.originRect,
+        replaceOldest: options?.replaceOldest,
       });
     },
     [],

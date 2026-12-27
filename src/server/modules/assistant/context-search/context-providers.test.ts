@@ -306,6 +306,118 @@ describe('MemberContextSearchProvider', () => {
 
     expect(await provider.search('ـ', SECGEN_ACTOR, 10)).toEqual([]);
   });
+
+  it('enriches member hits with rank and privacy-safe pointsX100 from readRepo', async () => {
+    const repo = new InMemoryScoringRepository({
+      members: TEST_MEMBERS,
+      rules: TEST_RULES,
+    });
+    const mockReadRepo = {
+      getLcPolicy: async () => ({
+        id: 'default',
+        officerBookingEnabled: true,
+        pnsddFollowsOfficerFreeze: false,
+        bookingFreezeNotice: null,
+        maxAdvanceBookingDays: 14,
+        relocationsEnabled: true,
+        scoringAggregationMode: 'WEIGHTED_PILLAR' as const,
+        activeScoringPeriod: '2026-27',
+        scoringSubmissionsEnabled: true,
+        updatedAt: '2026-09-01T00:00:00.000Z',
+      }),
+      listLeaderboard: async () => ({
+        rows: [
+          {
+            member: {
+              id: 'NVMSA-2627-019',
+              fullName: 'Ahmed Ali',
+              email: 'ahmed.ali@gmail.com',
+              orgUnitId: 'SCOME',
+              membershipStatus: 'ACTIVE' as const,
+              scoringEligible: true,
+              isActive: true,
+            },
+            summary: {
+              publicTotalX100: 1500,
+              rawTotalX100: 1200,
+              weightedTotalX100: 950,
+            },
+          },
+        ],
+        total: 1,
+      }),
+    };
+    const provider = new MemberContextSearchProvider(
+      repo,
+      mockReadRepo as unknown as ConstructorParameters<typeof MemberContextSearchProvider>[1],
+    );
+
+    const memberHits = await provider.search('Ahmed', REGULAR_MEMBER_ACTOR, 5);
+    expect(memberHits[0]?.item.meta?.rank).toBe(1);
+    expect(memberHits[0]?.item.meta?.pointsX100).toBe(1500);
+
+    const secgenHits = await provider.search('Ahmed', SECGEN_ACTOR, 5);
+    expect(secgenHits[0]?.item.meta?.rank).toBe(1);
+    expect(secgenHits[0]?.item.meta?.pointsX100).toBe(950);
+  });
+
+  it('uses rawTotalX100 for authority when scoringAggregationMode is RAW_SUM', async () => {
+    const repo = new InMemoryScoringRepository({
+      members: TEST_MEMBERS,
+      rules: TEST_RULES,
+    });
+    const mockReadRepo = {
+      getLcPolicy: async () => ({
+        scoringAggregationMode: 'RAW_SUM' as const,
+        activeScoringPeriod: '2026-27',
+      }),
+      listLeaderboard: async () => ({
+        rows: [
+          {
+            member: { id: 'NVMSA-2627-019' },
+            summary: {
+              publicTotalX100: 1500,
+              rawTotalX100: 1100,
+              weightedTotalX100: 900,
+            },
+          },
+        ],
+        total: 1,
+      }),
+    };
+    const provider = new MemberContextSearchProvider(
+      repo,
+      mockReadRepo as unknown as ConstructorParameters<typeof MemberContextSearchProvider>[1],
+    );
+
+    const secgenHits = await provider.search('Ahmed', SECGEN_ACTOR, 5);
+    expect(secgenHits[0]?.item.meta?.rank).toBe(1);
+    expect(secgenHits[0]?.item.meta?.pointsX100).toBe(1100);
+  });
+
+  it('gracefully skips standing enrichment when readRepo rejects', async () => {
+    const repo = new InMemoryScoringRepository({
+      members: TEST_MEMBERS,
+      rules: TEST_RULES,
+    });
+    const failingReadRepo = {
+      getLcPolicy: async () => {
+        throw new Error('D1 temporary failure');
+      },
+      listLeaderboard: async () => {
+        throw new Error('D1 temporary failure');
+      },
+    };
+    const provider = new MemberContextSearchProvider(
+      repo,
+      failingReadRepo as unknown as ConstructorParameters<typeof MemberContextSearchProvider>[1],
+    );
+
+    const hits = await provider.search('Ahmed', SECGEN_ACTOR, 5);
+    expect(hits[0]?.item.id).toBe('NVMSA-2627-019');
+    expect(hits[0]?.item.meta?.rank).toBeUndefined();
+    expect(hits[0]?.item.meta?.pointsX100).toBeUndefined();
+  });
 });
 
 describe('ScoringRuleContextSearchProvider', () => {

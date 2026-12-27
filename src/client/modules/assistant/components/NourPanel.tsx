@@ -43,8 +43,7 @@ import {
   type MorphRect,
 } from '../utils/nour-morph';
 import {
-  getMemberScopedQuickPrompts,
-  getNourQuickPrompts,
+  getContextScopedQuickPrompts,
   NOUR_GEMINI_ENGINE,
   type NourQuickPrompt,
 } from '../utils/nour-prompts';
@@ -93,7 +92,11 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
     clearContexts,
     consumeInitialDraft,
   } = useNourController();
-  const { isOpen: isInspectorOpen, openMemberInspector } = useMemberInspector();
+  const {
+    isOpen: isInspectorOpen,
+    activeMemberId: activeInspectorMemberId,
+    openMemberInspector,
+  } = useMemberInspector();
   const uiContext = useMemo(
     () => ({
       activeRoute: location.pathname,
@@ -110,11 +113,8 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
 
   const hasScoreAuthority = isScoreAuthoritySeat(user);
   const quickPrompts = useMemo(
-    () =>
-      pinnedMember
-        ? getMemberScopedQuickPrompts(pinnedMember, hasScoreAuthority)
-        : getNourQuickPrompts(hasScoreAuthority),
-    [hasScoreAuthority, pinnedMember],
+    () => getContextScopedQuickPrompts(attachedContexts, hasScoreAuthority),
+    [attachedContexts, hasScoreAuthority],
   );
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? '';
 
@@ -1290,6 +1290,15 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                     items={attachedContexts}
                     onRemove={removeContext}
                     onInspectMember={handleInspectMember}
+                    onOpenUnit={(code) => {
+                      if (!isWideDesktop) {
+                        onClose('default');
+                      }
+                      navigate(`/leaderboard?unit=${encodeURIComponent(code)}`);
+                    }}
+                    activeInspectorMemberId={
+                      isInspectorOpen ? activeInspectorMemberId : null
+                    }
                   />
                   <PromptInput
                     value={draft}

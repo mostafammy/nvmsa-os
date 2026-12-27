@@ -280,6 +280,68 @@ describe('nourControllerReducer', () => {
     expect(next.closeReason).toBe('default');
   });
 
+  it('ATTACH_MEMBER with replaceOldest evicts the oldest item when at MAX_ATTACHED_CONTEXTS', () => {
+    let state = INITIAL_NOUR_CONTROLLER_STATE;
+    for (let i = 1; i <= MAX_ATTACHED_CONTEXTS; i += 1) {
+      state = nourControllerReducer(state, {
+        type: 'ATTACH_CONTEXT',
+        item: {
+          kind: 'rule',
+          id: `RULE-${i}`,
+          label: `Rule ${i}`,
+        },
+      });
+    }
+
+    const next = nourControllerReducer(state, {
+      type: 'ATTACH_MEMBER',
+      member: SAMPLE_MEMBER,
+      replaceOldest: true,
+    });
+
+    expect(next.isOpen).toBe(true);
+    expect(next.attachedContexts).toHaveLength(MAX_ATTACHED_CONTEXTS);
+    expect(next.attachedContexts.some((item) => item.id === 'RULE-1')).toBe(false);
+    expect(next.attachedContexts[0]?.id).toBe('RULE-2');
+    expect(next.attachedContexts[MAX_ATTACHED_CONTEXTS - 1]).toEqual({
+      kind: 'member',
+      id: 'NVMSA-2627-019',
+      label: 'Ahmed Ali',
+      badge: 'SCOME',
+      meta: { orgUnitId: 'SCOME' },
+    });
+  });
+
+  it('ATTACH_MEMBER with replaceOldest does not evict when member is already attached', () => {
+    const existingMember: AssistantContextItem = {
+      kind: 'member',
+      id: SAMPLE_MEMBER.memberId,
+      label: 'Old Ahmed Name',
+      badge: 'SCOME',
+      meta: { orgUnitId: 'SCOME' },
+    };
+    const state: NourControllerState = {
+      ...INITIAL_NOUR_CONTROLLER_STATE,
+      attachedContexts: [
+        SAMPLE_RULE,
+        existingMember,
+        SAMPLE_UNIT,
+        { kind: 'rule', id: 'RULE-3', label: 'Rule 3' },
+        { kind: 'rule', id: 'RULE-4', label: 'Rule 4' },
+      ],
+    };
+
+    const next = nourControllerReducer(state, {
+      type: 'ATTACH_MEMBER',
+      member: SAMPLE_MEMBER,
+      replaceOldest: true,
+    });
+
+    expect(next.attachedContexts).toHaveLength(MAX_ATTACHED_CONTEXTS);
+    expect(next.attachedContexts[0]).toEqual(SAMPLE_RULE);
+    expect(next.attachedContexts[1]?.label).toBe('Ahmed Ali');
+  });
+
   it('CLEAR_PINNED_MEMBER removes only the first attached member item without closing isOpen', () => {
     const prev: NourControllerState = {
       ...INITIAL_NOUR_CONTROLLER_STATE,

@@ -7,6 +7,7 @@ import type {
 } from '@shared/types';
 import type {
   IMemberRegistryRepository,
+  IScoringReadRepository,
   IScoringRuleRepository,
 } from '../../scoring/repositories/scoring.repository.types';
 import type { ContextSearchProvider } from './context-search.port';
@@ -132,9 +133,10 @@ export class ContextSearchService {
 export function createDefaultContextSearchService(deps: {
   registryRepo: IMemberRegistryRepository;
   ruleRepo: IScoringRuleRepository;
+  readRepo?: Pick<IScoringReadRepository, 'getLcPolicy' | 'listLeaderboard'>;
 }): ContextSearchService {
   return new ContextSearchService([
-    new MemberContextSearchProvider(deps.registryRepo),
+    new MemberContextSearchProvider(deps.registryRepo, deps.readRepo),
     new ScoringRuleContextSearchProvider(deps.ruleRepo),
     new OrgUnitContextSearchProvider(),
   ]);

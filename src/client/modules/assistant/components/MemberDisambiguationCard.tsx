@@ -147,7 +147,7 @@ export function MemberDisambiguationCard({
                       disabled={submitted || disabled}
                       onClick={() => handleSelect(groupIdx, candidate.memberId)}
                       className={`press cursor-pointer transition-colors ${
-                        isSelected ? 'bg-brand-soft' : 'hover:bg-white/[0.06]'
+                        isSelected ? 'bg-brand-soft' : 'hover:bg-white/[0.08]'
                       } ${submitted || disabled ? 'cursor-default opacity-80' : ''}`}
                       style={{
                         width: '100%',
@@ -194,7 +194,7 @@ export function MemberDisambiguationCard({
                   disabled={submitted || disabled}
                   onClick={() => handleSelect(groupIdx, SKIP_VALUE)}
                   className={`press cursor-pointer transition-colors ${
-                    currentChoice === SKIP_VALUE ? 'bg-white/[0.08]' : 'hover:bg-white/[0.06]'
+                    currentChoice === SKIP_VALUE ? 'bg-white/[0.08]' : 'hover:bg-white/[0.08]'
                   } ${submitted || disabled ? 'cursor-default opacity-80' : ''}`}
                   style={{
                     width: '100%',

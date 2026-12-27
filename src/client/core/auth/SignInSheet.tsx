@@ -121,7 +121,7 @@ export function SignInSheet({ open, onClose }: SignInSheetProps) {
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               <div className="space-y-1">
                 <p className="font-medium">Official seat inactive or reassigned</p>
-                <p className="leading-relaxed text-amber-200/90">
+                <p className="leading-relaxed text-amber-200">
                   This email no longer holds an active NVMSA Official Seat. Choose the newly
                   appointed official Gmail account below.
                 </p>
@@ -134,7 +134,7 @@ export function SignInSheet({ open, onClose }: SignInSheetProps) {
               <ExternalLink className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               <div className="space-y-1">
                 <p className="font-medium">Open in Safari or Chrome</p>
-                <p className="leading-relaxed text-amber-200/90">
+                <p className="leading-relaxed text-amber-200">
                   Google blocks sign-in inside in-app browsers (WhatsApp, Instagram, Facebook).
                   Tap the menu button and choose <strong>Open in Browser</strong>.
                 </p>

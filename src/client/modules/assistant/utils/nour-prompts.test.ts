@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { AssistantContextItem } from '@shared/types';
 import {
   detectSpeechLang,
+  getContextScopedQuickPrompts,
   getMemberScopedQuickPrompts,
   getNourQuickPrompts,
   NOUR_GEMINI_ENGINE,
@@ -93,5 +95,74 @@ describe('nour-prompts', () => {
     for (const prompt of prompts) {
       expect(prompt.prompt).toContain('NVMSA-2627-019');
     }
+  });
+});
+
+describe('getContextScopedQuickPrompts', () => {
+  const memberItem: AssistantContextItem = {
+    kind: 'member',
+    id: 'NVMSA-2627-019',
+    label: 'Ahmed Ali',
+    badge: 'SCOME',
+    meta: { orgUnitId: 'SCOME' },
+  };
+  const ruleItem: AssistantContextItem = {
+    kind: 'rule',
+    id: 'rule-oc',
+    label: 'Local OC Member',
+    badge: '+15',
+    meta: { ruleCode: 'CORE_OC_LOCAL', pointsX100: 1500 },
+  };
+  const unitItem: AssistantContextItem = {
+    kind: 'unit',
+    id: 'SCOME',
+    label: 'SCOME',
+    subtitle: 'Standing Committee on Medical Education',
+    meta: { orgUnitId: 'SCOME' },
+  };
+
+  it('returns combo Member + Rule prompts with draft action only when canPrepareChanges is true', () => {
+    const readOnly = getContextScopedQuickPrompts([memberItem, ruleItem], false);
+    expect(readOnly[0]?.id).toBe('combo-explain-rule');
+    expect(readOnly[0]?.prompt).toContain('CORE_OC_LOCAL');
+    expect(readOnly[0]?.prompt).toContain('NVMSA-2627-019');
+    expect(readOnly.some((p) => p.id === 'combo-draft-score')).toBe(false);
+
+    const authority = getContextScopedQuickPrompts([memberItem, ruleItem], true);
+    expect(authority[0]?.id).toBe('combo-draft-score');
+    expect(authority[0]?.label).toContain('+15');
+    expect(authority[0]?.prompt).toContain('NVMSA-2627-019');
+    expect(authority[0]?.prompt).toContain('CORE_OC_LOCAL');
+    expect(authority[1]?.id).toBe('combo-explain-rule');
+  });
+
+  it('delegates to member-scoped prompts when only a member is attached', () => {
+    const prompts = getContextScopedQuickPrompts([memberItem], false);
+    expect(prompts.map((p) => p.id)).toEqual([
+      'member-summary',
+      'member-ledger',
+      'member-summary-ar',
+    ]);
+  });
+
+  it('returns unit-scoped prompts including Arabic RTL prompt when only a unit is attached', () => {
+    const prompts = getContextScopedQuickPrompts([unitItem], false);
+    expect(prompts[0]?.id).toBe('unit-standings');
+    expect(prompts[0]?.prompt).toContain('SCOME');
+    expect(prompts[1]?.id).toBe('unit-top-ar');
+    expect(prompts[1]?.dir).toBe('rtl');
+    expect(prompts[1]?.prompt).toContain('SCOME');
+  });
+
+  it('returns rule-scoped prompt followed by base prompts when only a rule is attached', () => {
+    const prompts = getContextScopedQuickPrompts([ruleItem], false);
+    expect(prompts[0]?.id).toBe('rule-explain');
+    expect(prompts[0]?.prompt).toContain('CORE_OC_LOCAL');
+    expect(prompts).toHaveLength(5);
+  });
+
+  it('falls back to default quick prompts when no context items are attached', () => {
+    expect(getContextScopedQuickPrompts([], false)).toEqual(getNourQuickPrompts(false));
+    expect(getContextScopedQuickPrompts([], true)).toEqual(getNourQuickPrompts(true));
   });
 });

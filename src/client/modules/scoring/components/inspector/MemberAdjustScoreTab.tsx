@@ -279,7 +279,7 @@ export function MemberAdjustScoreTab({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
               <div className="min-w-0 space-y-1">
                 <p className="font-medium">Possible Duplicate Entry</p>
-                <p className="leading-relaxed text-amber-200/90" dir="auto">
+                <p className="leading-relaxed text-amber-200" dir="auto">
                   {duplicateWarning}
                 </p>
               </div>
