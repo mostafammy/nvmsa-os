@@ -14,6 +14,9 @@ import type {
   MemberDisambiguationArtifactSchema,
   MemberDisambiguationCandidateSchema,
   MemberDisambiguationGroupSchema,
+  AdminHolderViewSchema,
+  AdminMemberAccessViewSchema,
+  AdminMembersQuerySchema,
   AuditLogQuerySchema,
   ConfirmProposalInputSchema,
   GetLeaderboardToolInputSchema,
@@ -54,9 +57,11 @@ import type {
   LcConfigPublicSchema,
   LcConfigSchema,
   ManagedSlotViewSchema,
+  MemberRoleTierSchema,
   MonthScheduleResponseSchema,
   NullableConfigurableCapabilitiesSchema,
   OfficeSeatViewSchema,
+  OfficialSeatTierSchema,
   OrgUnitKindSchema,
   OrgUnitSchema,
   OverrideSlotInputSchema,
@@ -77,6 +82,8 @@ import type {
   SlotStatusSchema,
   TierPolicyViewSchema,
   UpdateLcConfigInputSchema,
+  UpdateMemberOverrideInputSchema,
+  UpdateMemberRoleInputSchema,
   UpdateSeatInputSchema,
   UpdateSeatOverrideInputSchema,
   UpdateSeatScopeInputSchema,
@@ -147,6 +154,13 @@ export type UpdateSeatScopeInput = z.infer<typeof UpdateSeatScopeInputSchema>;
 export type PermissionsOverviewResponse = z.infer<typeof PermissionsOverviewResponseSchema>;
 export type GovernanceAuditTargetType = z.infer<typeof GovernanceAuditTargetTypeSchema>;
 export type SeatGovernanceAuditEntry = z.infer<typeof SeatGovernanceAuditEntrySchema>;
+export type AdminHolderView = z.infer<typeof AdminHolderViewSchema>;
+export type AdminMemberAccessView = z.infer<typeof AdminMemberAccessViewSchema>;
+export type AdminMembersQuery = z.infer<typeof AdminMembersQuerySchema>;
+export type UpdateMemberRoleInput = z.infer<typeof UpdateMemberRoleInputSchema>;
+export type UpdateMemberOverrideInput = z.infer<typeof UpdateMemberOverrideInputSchema>;
+export type OfficialSeatTierDto = z.infer<typeof OfficialSeatTierSchema>;
+export type MemberRoleTierDto = z.infer<typeof MemberRoleTierSchema>;
 export type AuditLogQuery = z.infer<typeof AuditLogQuerySchema>;
 export type OrgUnit = z.infer<typeof OrgUnitSchema>;
 export type OfficeSeatView = z.infer<typeof OfficeSeatViewSchema>;

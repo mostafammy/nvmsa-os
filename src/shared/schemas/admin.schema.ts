@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { SCORING_AGGREGATION_MODES } from '../constants/scoring';
-import { SeatCapabilitiesSchema, VisibleSeatTierSchema } from './auth.schema';
+import {
+  MemberRoleTierSchema,
+  OfficialSeatTierSchema,
+  SeatCapabilitiesSchema,
+  VisibleSeatTierSchema,
+} from './auth.schema';
 
 export const ConfigurableCapabilitiesSchema = SeatCapabilitiesSchema.omit({
   canSeeSuperAdmin: true,
@@ -11,6 +16,7 @@ export const NullableConfigurableCapabilitiesSchema = z.object({
   canBookAnyUnit: z.boolean().nullable().optional(),
   canMutateAnySlot: z.boolean().nullable().optional(),
   canBackfillPastDates: z.boolean().nullable().optional(),
+  canManagePermissions: z.boolean().nullable().optional(),
   canManageSeats: z.boolean().nullable().optional(),
   canManageOrgUnits: z.boolean().nullable().optional(),
   canManageConfig: z.boolean().nullable().optional(),
@@ -19,6 +25,25 @@ export const NullableConfigurableCapabilitiesSchema = z.object({
   canLogPrivateScores: z.boolean().nullable().optional(),
   canManageScoringRegistry: z.boolean().nullable().optional(),
 });
+
+function hasAnyConfigurableCapabilityPatch(
+  data: z.infer<typeof NullableConfigurableCapabilitiesSchema>,
+): boolean {
+  return (
+    data.canBookSlots !== undefined ||
+    data.canBookAnyUnit !== undefined ||
+    data.canMutateAnySlot !== undefined ||
+    data.canBackfillPastDates !== undefined ||
+    data.canManagePermissions !== undefined ||
+    data.canManageSeats !== undefined ||
+    data.canManageOrgUnits !== undefined ||
+    data.canManageConfig !== undefined ||
+    data.canSubmitScoringBatch !== undefined ||
+    data.canApproveScores !== undefined ||
+    data.canLogPrivateScores !== undefined ||
+    data.canManageScoringRegistry !== undefined
+  );
+}
 
 export const LcConfigPublicSchema = z.object({
   officerBookingEnabled: z.boolean(),
@@ -73,27 +98,13 @@ export const UpdateTierPolicyInputSchema = ConfigurableCapabilitiesSchema.partia
   .extend({
     reason: z.string().trim().max(280).optional(),
   })
-  .refine(
-    (data) =>
-      data.canBookSlots !== undefined ||
-      data.canBookAnyUnit !== undefined ||
-      data.canMutateAnySlot !== undefined ||
-      data.canBackfillPastDates !== undefined ||
-      data.canManageSeats !== undefined ||
-      data.canManageOrgUnits !== undefined ||
-      data.canManageConfig !== undefined ||
-      data.canSubmitScoringBatch !== undefined ||
-      data.canApproveScores !== undefined ||
-      data.canLogPrivateScores !== undefined ||
-      data.canManageScoringRegistry !== undefined,
-    {
-      message: 'Provide at least one capability flag to update',
-    },
-  );
+  .refine(hasAnyConfigurableCapabilityPatch, {
+    message: 'Provide at least one capability flag to update',
+  });
 
 export const SeatOverrideViewSchema = z.object({
   seatCode: z.string().min(1),
-  tier: VisibleSeatTierSchema,
+  tier: OfficialSeatTierSchema,
   overrides: NullableConfigurableCapabilitiesSchema,
   effectiveCapabilities: SeatCapabilitiesSchema,
   updatedAt: z.string().nullable(),
@@ -101,23 +112,52 @@ export const SeatOverrideViewSchema = z.object({
 
 export const UpdateSeatOverrideInputSchema = NullableConfigurableCapabilitiesSchema.extend({
   reason: z.string().trim().max(280).optional(),
-}).refine(
-  (data) =>
-    data.canBookSlots !== undefined ||
-    data.canBookAnyUnit !== undefined ||
-    data.canMutateAnySlot !== undefined ||
-    data.canBackfillPastDates !== undefined ||
-    data.canManageSeats !== undefined ||
-    data.canManageOrgUnits !== undefined ||
-    data.canManageConfig !== undefined ||
-    data.canSubmitScoringBatch !== undefined ||
-    data.canApproveScores !== undefined ||
-    data.canLogPrivateScores !== undefined ||
-    data.canManageScoringRegistry !== undefined,
-  {
-    message: 'Provide at least one seat override flag to update',
-  },
-);
+}).refine(hasAnyConfigurableCapabilityPatch, {
+  message: 'Provide at least one seat override flag to update',
+});
+
+export const AdminHolderViewSchema = z.object({
+  kind: z.enum(['SEAT', 'MEMBER']),
+  id: z.string().min(1),
+  label: z.string().min(1),
+  tier: VisibleSeatTierSchema,
+  hasCustomOverride: z.boolean(),
+});
+
+export const AdminMemberAccessViewSchema = z.object({
+  memberId: z.string().min(1),
+  fullName: z.string().min(1),
+  email: z.string().email(),
+  orgUnitId: z.string().min(1),
+  isActive: z.boolean(),
+  roleTier: MemberRoleTierSchema,
+  overrides: NullableConfigurableCapabilitiesSchema,
+  effectiveCapabilities: SeatCapabilitiesSchema,
+  hasAdminAccess: z.boolean(),
+  linkedSeatCode: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+
+export const AdminMembersQuerySchema = z.object({
+  q: z.string().trim().max(80).optional(),
+  roleTier: MemberRoleTierSchema.optional(),
+  customOnly: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+export const UpdateMemberRoleInputSchema = z.object({
+  roleTier: MemberRoleTierSchema,
+  reason: z.string().trim().max(280).optional(),
+});
+
+export const UpdateMemberOverrideInputSchema = NullableConfigurableCapabilitiesSchema.extend({
+  reason: z.string().trim().max(280).optional(),
+}).refine(hasAnyConfigurableCapabilityPatch, {
+  message: 'Provide at least one member override flag to update',
+});
 
 export const UpdateSeatScopeInputSchema = z.object({
   allowedOrgUnits: z
@@ -131,6 +171,7 @@ export const PermissionsOverviewResponseSchema = z.object({
   lcConfig: LcConfigSchema,
   tiers: z.array(TierPolicyViewSchema),
   seats: z.array(SeatOverrideViewSchema),
+  adminHolders: z.array(AdminHolderViewSchema),
 });
 
 export const GovernanceAuditTargetTypeSchema = z.enum([
@@ -140,6 +181,8 @@ export const GovernanceAuditTargetTypeSchema = z.enum([
   'TIER_POLICY',
   'ORG_UNIT',
   'LC_CONFIG',
+  'MEMBER_ROLE',
+  'MEMBER_OVERRIDE',
 ]);
 
 export const SeatGovernanceAuditEntrySchema = z.object({

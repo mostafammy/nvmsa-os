@@ -11,6 +11,7 @@ import {
   SCORING_PILLARS,
 } from '../constants/scoring';
 import { isSafeProofUrl } from '../domain/scoring/value-objects';
+import { MemberRoleTierSchema } from './auth.schema';
 import { IsoDateSchema } from './calendar.schema';
 
 export const ScoringPillarSchema = z.enum(SCORING_PILLARS);
@@ -50,6 +51,7 @@ export const ScoringMemberViewSchema = z.object({
   email: z.string().email(),
   orgUnitId: z.string().min(1).max(32),
   membershipStatus: MembershipStatusSchema,
+  roleTier: MemberRoleTierSchema.optional(),
   scoringEligible: z.boolean(),
   isActive: z.boolean(),
   searchAliases: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
@@ -85,6 +87,7 @@ export const UpdateScoringMemberInputSchema = z
     email: z.string().trim().toLowerCase().email().optional(),
     orgUnitId: z.string().trim().toUpperCase().min(2).max(32).optional(),
     membershipStatus: MembershipStatusSchema.optional(),
+    roleTier: MemberRoleTierSchema.optional(),
     scoringEligible: z.boolean().optional(),
     isActive: z.boolean().optional(),
     searchAliases: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
@@ -96,6 +99,7 @@ export const UpdateScoringMemberInputSchema = z
       data.email !== undefined ||
       data.orgUnitId !== undefined ||
       data.membershipStatus !== undefined ||
+      data.roleTier !== undefined ||
       data.scoringEligible !== undefined ||
       data.isActive !== undefined ||
       data.searchAliases !== undefined,

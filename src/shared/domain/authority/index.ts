@@ -1,0 +1,46 @@
+export {
+  MASKED_SUPER_ADMIN_LABEL,
+  MASKED_SUPER_ADMIN_ROLE,
+  MEMBER_ROLE_TIERS,
+  OFFICIAL_SEAT_TIERS,
+  SCORE_AUTHORITY_SEAT_CODE,
+  SEAT_BRANCHES,
+  SEAT_TIERS,
+  SUPER_ADMIN_SEAT_CODE,
+  TIER_LABELS,
+  TIER_RANKS,
+  VISIBLE_SEAT_TIERS,
+  getTierRank,
+  isMemberRoleTier,
+  isOfficialSeatTier,
+  type MemberRoleTier,
+  type OfficialSeatTier,
+  type SeatBranch,
+  type SeatTier,
+  type VisibleSeatTier,
+} from './ranks';
+
+export {
+  ADMIN_DASHBOARD_CAPABILITIES,
+  CONFIGURABLE_CAPABILITIES,
+  DEFAULT_LC_CONFIG,
+  getCapabilitiesForTier,
+  hasAdminAccess,
+  isTierAffectedByOfficerFreeze,
+  resolveEffectiveCapabilities,
+  type CapabilityCategory,
+  type CapabilityDescriptor,
+  type ConfigurableCapabilities,
+  type ConfigurableCapabilityKey,
+  type LcPolicyFlags,
+  type NullableConfigurableCapabilities,
+  type ResolveCapabilitiesInput,
+  type SeatCapabilities,
+} from './capabilities';
+
+export {
+  canActorChangeMemberRole,
+  canActorManageTargetTier,
+  findEscalatedCapabilities,
+  isImmutableTarget,
+} from './dominance';
