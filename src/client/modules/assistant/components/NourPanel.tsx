@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -30,6 +28,7 @@ import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
 import { Button } from '../../../ui/Button';
 import { ingestionDraftStorage } from '../../scoring/components/ingestion/handoff-storage';
+import { useMemberInspector } from '../../scoring/context/MemberInspectorContext';
 import {
   deleteAssistantThread,
   fetchAssistantThreads,
@@ -59,10 +58,6 @@ import { ProposalReviewCard } from './ProposalReviewCard';
 const loadDomAnimation = () =>
   import('../../../core/motion/domAnimation').then((mod) => mod.default);
 
-const LazyMemberDetailModal = lazy(() =>
-  import('./MemberDetailModal').then((mod) => ({ default: mod.MemberDetailModal })),
-);
-
 const DISMISS_THRESHOLD_PX = 110;
 const AUTO_SCROLL_THRESHOLD_PX = 96;
 const ENTER_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -89,6 +84,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const [searchParams] = useSearchParams();
   const { pinnedMember, initialDraft, clearPinnedMember, consumeInitialDraft } =
     useNourController();
+  const { openMemberInspector } = useMemberInspector();
   const uiContext = useMemo(
     () => ({
       activeRoute: location.pathname,
@@ -137,13 +133,12 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
-  const [inspectMemberId, setInspectMemberId] = useState<string | null>(null);
-  const [hasMemberModalOpened, setHasMemberModalOpened] = useState(false);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (inspectMemberId) setHasMemberModalOpened(true);
-  }, [inspectMemberId]);
+  const handleInspectMember = (memberId: string) => {
+    onClose('default');
+    openMemberInspector({ memberId });
+  };
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 640px)');
@@ -1088,7 +1083,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                                     proposal={artifact.proposal}
                                     onConfirm={handleConfirm}
                                     onCancel={handleCancel}
-                                    onInspectMember={(memberId) => setInspectMemberId(memberId)}
+                                    onInspectMember={handleInspectMember}
                                   />
                                 ))}
 
@@ -1186,7 +1181,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                                           <button
                                             key={`${citation.kind}-${citation.id}`}
                                             type="button"
-                                            onClick={() => setInspectMemberId(citation.id)}
+                                            onClick={() => handleInspectMember(citation.id)}
                                             className="press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-surface/85 px-3 py-1 text-[12px] text-brand-text transition-colors hover:border-brand-glow/45 hover:text-ink"
                                           >
                                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1279,19 +1274,6 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
             </div>
           )}
         </AnimatePresence>
-        {(inspectMemberId !== null || hasMemberModalOpened) && (
-          <Suspense fallback={null}>
-            <LazyMemberDetailModal
-              memberId={inspectMemberId}
-              onClose={() => setInspectMemberId(null)}
-              onNavigateToHistory={(id) => {
-                setInspectMemberId(null);
-                onClose('default');
-                navigate(`/scoring?tab=history&memberId=${encodeURIComponent(id)}`);
-              }}
-            />
-          </Suspense>
-        )}
       </MotionConfig>
     </LazyMotion>,
     document.body,

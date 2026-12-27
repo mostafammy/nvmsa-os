@@ -12,6 +12,7 @@ import {
   scoringKeys,
 } from '../api/scoring.queries';
 import { RegisteredMembersPanel } from '../components/registry/RegisteredMembersPanel';
+import { useMemberInspector } from '../context/MemberInspectorContext';
 
 const LazySmartIngestWorkbench = lazy(() =>
   import('../components/ingestion/SmartIngestWorkbench').then((m) => ({
@@ -19,21 +20,13 @@ const LazySmartIngestWorkbench = lazy(() =>
   })),
 );
 
-const LazyMemberRegistryEditSheet = lazy(() =>
-  import('../components/registry/MemberRegistryEditSheet').then((m) => ({
-    default: m.MemberRegistryEditSheet,
-  })),
-);
-
 export function ScoringRegistryView() {
   const { user } = useSession();
   const { pushToast } = useToast();
+  const { openMemberInspector } = useMemberInspector();
   const userId = user?.id ?? 'anon';
   const workbenchRef = useRef<HTMLElement>(null);
   const [externalAnalysis, setExternalAnalysis] = useState<IngestAnalyzeResponse | null>(null);
-  const [editingMember, setEditingMember] = useState<ScoringMemberView | null>(null);
-  const [editOriginEl, setEditOriginEl] = useState<HTMLElement | null>(null);
-  const [hasEditOpened, setHasEditOpened] = useState(false);
 
   const registryQuery = useQuery({
     queryKey: scoringKeys.registry(userId),
@@ -67,15 +60,21 @@ export function ScoringRegistryView() {
     setExternalAnalysis(null);
   }, []);
 
-  const handleSelectMember = useCallback((member: ScoringMemberView, originEl: HTMLElement | null) => {
-    setEditOriginEl(originEl);
-    setEditingMember(member);
-    setHasEditOpened(true);
-  }, []);
-
-  const handleCloseEdit = useCallback(() => {
-    setEditingMember(null);
-  }, []);
+  const handleSelectMember = useCallback(
+    (member: ScoringMemberView, originEl: HTMLElement | null) => {
+      openMemberInspector({
+        memberId: member.id,
+        memberSeed: member,
+        initialTab: 'edit',
+        originElement: originEl,
+        seed: {
+          fullName: member.fullName,
+          orgUnitId: member.orgUnitId,
+        },
+      });
+    },
+    [openMemberInspector],
+  );
 
   return (
     <div className="space-y-5">
@@ -137,16 +136,6 @@ export function ScoringRegistryView() {
         isLoading={registryQuery.isLoading}
         onSelectMember={handleSelectMember}
       />
-
-      {(editingMember || hasEditOpened) && (
-        <Suspense fallback={null}>
-          <LazyMemberRegistryEditSheet
-            member={editingMember}
-            originElement={editOriginEl}
-            onClose={handleCloseEdit}
-          />
-        </Suspense>
-      )}
     </div>
   );
 }
