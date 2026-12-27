@@ -392,14 +392,14 @@ export function AdminPage() {
                     actorCapabilities={user.capabilities}
                     requiresReason={requiresReason}
                     isBusy={permissionsBusy}
-                    onUpdateTier={async (tier, payload) => {
-                      await tierPolicyMutation.mutateAsync({ tier, payload });
+                    onUpdateTier={(tier, payload) => {
+                      tierPolicyMutation.mutate({ tier, payload });
                     }}
-                    onUpdateSeatOverride={async (seatCode, payload) => {
-                      await seatOverrideMutation.mutateAsync({ seatCode, payload });
+                    onUpdateSeatOverride={(seatCode, payload) => {
+                      seatOverrideMutation.mutate({ seatCode, payload });
                     }}
-                    onResetSeatOverride={async (seatCode, reason) => {
-                      await resetSeatOverrideMutation.mutateAsync({ seatCode, reason });
+                    onResetSeatOverride={(seatCode, reason) => {
+                      resetSeatOverrideMutation.mutate({ seatCode, reason });
                     }}
                   />
                 )}

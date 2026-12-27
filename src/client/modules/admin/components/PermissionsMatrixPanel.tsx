@@ -5,6 +5,7 @@ import {
   canActorManageTargetTier,
   CONFIGURABLE_CAPABILITIES,
   getTierRank,
+  resolveEffectiveCapabilities,
   TIER_LABELS,
   type CapabilityCategory,
   type ConfigurableCapabilityKey,
@@ -13,6 +14,8 @@ import {
   type VisibleSeatTier,
 } from '@shared/constants';
 import type {
+  LcConfig,
+  NullableConfigurableCapabilitiesDto,
   PermissionsOverviewResponse,
   SeatOverrideView,
   TierPolicyView,
@@ -52,9 +55,34 @@ interface PermissionsMatrixPanelProps {
   actorCapabilities: SeatCapabilities;
   requiresReason: boolean;
   isBusy: boolean;
-  onUpdateTier: (tier: VisibleSeatTier, payload: UpdateTierPolicyInput) => Promise<void>;
-  onUpdateSeatOverride: (seatCode: string, payload: UpdateSeatOverrideInput) => Promise<void>;
-  onResetSeatOverride: (seatCode: string, reason?: string) => Promise<void>;
+  onUpdateTier: (tier: VisibleSeatTier, payload: UpdateTierPolicyInput) => void;
+  onUpdateSeatOverride: (seatCode: string, payload: UpdateSeatOverrideInput) => void;
+  onResetSeatOverride: (seatCode: string, reason?: string) => void;
+}
+
+function wouldResetEscalate(
+  tier: VisibleSeatTier,
+  tierPolicy: TierPolicyView | undefined,
+  overrides: NullableConfigurableCapabilitiesDto,
+  lcConfig: LcConfig,
+  actorCapabilities: SeatCapabilities,
+): boolean {
+  if (actorCapabilities.canSeeSuperAdmin) return false;
+  const current = resolveEffectiveCapabilities({
+    tier,
+    tierPolicy,
+    seatOverride: overrides,
+    lcConfig,
+  });
+  const baseline = resolveEffectiveCapabilities({
+    tier,
+    tierPolicy,
+    seatOverride: null,
+    lcConfig,
+  });
+  return CONFIGURABLE_CAPABILITIES.some(
+    ({ key }) => !current[key] && baseline[key] && !actorCapabilities[key],
+  );
 }
 
 function getLockBadgeText(actorTier: SeatTier, targetTier: SeatTier): string {
@@ -131,7 +159,7 @@ function TierLadderCard({
     tier: VisibleSeatTier,
     key: ConfigurableCapabilityKey,
     nextValue: boolean,
-  ) => Promise<void>;
+  ) => void;
 }) {
   const canManage = canActorManageTargetTier(actorTier, policy.tier);
   const missingReason = requiresReason && reason.trim().length < 3;
@@ -200,7 +228,7 @@ function TierLadderCard({
                       locked={locked}
                       tooltip={tooltip}
                       disabled={isBusy || missingReason}
-                      onClick={() => void onToggle(policy.tier, key, !enabled)}
+                      onClick={() => onToggle(policy.tier, key, !enabled)}
                     />
                   </div>
                 );
@@ -215,6 +243,8 @@ function TierLadderCard({
 
 function SeatOverrideCard({
   seat,
+  tierPolicy,
+  lcConfig,
   actorTier,
   actorCapabilities,
   requiresReason,
@@ -224,6 +254,8 @@ function SeatOverrideCard({
   onReset,
 }: {
   seat: SeatOverrideView;
+  tierPolicy: TierPolicyView | undefined;
+  lcConfig: LcConfig;
   actorTier: SeatTier;
   actorCapabilities: SeatCapabilities;
   requiresReason: boolean;
@@ -233,14 +265,17 @@ function SeatOverrideCard({
     seatCode: string,
     key: ConfigurableCapabilityKey,
     nextValue: boolean | null,
-  ) => Promise<void>;
-  onReset: (seatCode: string) => Promise<void>;
+  ) => void;
+  onReset: (seatCode: string) => void;
 }) {
   const canManage = canActorManageTargetTier(actorTier, seat.tier);
   const lockLabel = getLockBadgeText(actorTier, seat.tier);
   const hasAnyOverride = CONFIGURABLE_CAPABILITIES.some(
     ({ key }) => seat.overrides[key] !== null && seat.overrides[key] !== undefined,
   );
+  const resetWouldEscalate =
+    hasAnyOverride &&
+    wouldResetEscalate(seat.tier, tierPolicy, seat.overrides, lcConfig, actorCapabilities);
   const adminActive = hasAdminCapability(seat.effectiveCapabilities);
   const missingReason = requiresReason && reason.trim().length < 3;
 
@@ -276,8 +311,13 @@ function SeatOverrideCard({
             type="button"
             size="sm"
             variant="ghost"
-            disabled={isBusy || missingReason}
-            onClick={() => void onReset(seat.seatCode)}
+            disabled={isBusy || missingReason || resetWouldEscalate}
+            title={
+              resetWouldEscalate
+                ? 'Resetting would restore a permission you do not personally hold.'
+                : 'Reset all custom overrides to tier defaults'
+            }
+            onClick={() => onReset(seat.seatCode)}
           >
             <RotateCcw className="h-4 w-4" />
             Reset to Tier
@@ -326,7 +366,7 @@ function SeatOverrideCard({
                       overridden={isOverridden}
                       tooltip={tooltip}
                       disabled={isBusy || missingReason}
-                      onClick={() => void onToggleOverride(seat.seatCode, key, !effective)}
+                      onClick={() => onToggleOverride(seat.seatCode, key, !effective)}
                     />
                   </div>
                 );
@@ -354,6 +394,14 @@ export function PermissionsMatrixPanel({
   const [seatSearch, setSeatSearch] = useState('');
 
   const { containerRef: switcherRef, registerItem, pillStyle } = useSlidingPill(subView);
+
+  const tierPolicyByTier = useMemo(() => {
+    const map = new Map<VisibleSeatTier, TierPolicyView>();
+    for (const policy of overview.tiers) {
+      map.set(policy.tier, policy);
+    }
+    return map;
+  }, [overview.tiers]);
 
   const sortedTiers = useMemo(
     () => [...overview.tiers].sort((a, b) => getTierRank(b.tier) - getTierRank(a.tier)),
@@ -454,8 +502,8 @@ export function PermissionsMatrixPanel({
               requiresReason={requiresReason}
               reason={reason}
               isBusy={isBusy}
-              onToggle={async (tier, key, nextValue) => {
-                await onUpdateTier(tier, {
+              onToggle={(tier, key, nextValue) => {
+                onUpdateTier(tier, {
                   [key]: nextValue,
                   ...(reason.trim() ? { reason: reason.trim() } : {}),
                 });
@@ -496,19 +544,21 @@ export function PermissionsMatrixPanel({
               <SeatOverrideCard
                 key={seat.seatCode}
                 seat={seat}
+                tierPolicy={tierPolicyByTier.get(seat.tier)}
+                lcConfig={overview.lcConfig}
                 actorTier={actorTier}
                 actorCapabilities={actorCapabilities}
                 requiresReason={requiresReason}
                 reason={reason}
                 isBusy={isBusy}
-                onToggleOverride={async (seatCode, key, nextValue) => {
-                  await onUpdateSeatOverride(seatCode, {
+                onToggleOverride={(seatCode, key, nextValue) => {
+                  onUpdateSeatOverride(seatCode, {
                     [key]: nextValue,
                     ...(reason.trim() ? { reason: reason.trim() } : {}),
                   });
                 }}
-                onReset={async (seatCode) => {
-                  await onResetSeatOverride(seatCode, reason.trim() || undefined);
+                onReset={(seatCode) => {
+                  onResetSeatOverride(seatCode, reason.trim() || undefined);
                 }}
               />
             ))
@@ -529,6 +579,8 @@ export function PermissionsMatrixPanel({
           <LazyMemberAccessPanel
             actorTier={actorTier}
             actorCapabilities={actorCapabilities}
+            tiers={overview.tiers}
+            lcConfig={overview.lcConfig}
             requiresReason={requiresReason}
             reason={reason}
             onReasonChange={setReason}

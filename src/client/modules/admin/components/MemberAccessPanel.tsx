@@ -14,16 +14,21 @@ import {
   CONFIGURABLE_CAPABILITIES,
   getTierRank,
   MEMBER_ROLE_TIERS,
+  resolveEffectiveCapabilities,
   TIER_LABELS,
   type CapabilityCategory,
   type ConfigurableCapabilityKey,
   type MemberRoleTier,
   type SeatCapabilities,
   type SeatTier,
+  type VisibleSeatTier,
 } from '@shared/constants';
 import type {
   AdminMemberAccessView,
   AdminMembersQuery,
+  LcConfig,
+  NullableConfigurableCapabilitiesDto,
+  TierPolicyView,
   UpdateMemberOverrideInput,
   UpdateMemberRoleInput,
 } from '@shared/types';
@@ -74,9 +79,36 @@ function getLockBadgeText(actorTier: SeatTier, targetTier: SeatTier): string {
   return 'Higher Authority · Locked';
 }
 
+function wouldResetEscalate(
+  tier: VisibleSeatTier,
+  tierPolicy: TierPolicyView | undefined,
+  overrides: NullableConfigurableCapabilitiesDto,
+  lcConfig: LcConfig,
+  actorCapabilities: SeatCapabilities,
+): boolean {
+  if (actorCapabilities.canSeeSuperAdmin) return false;
+  const current = resolveEffectiveCapabilities({
+    tier,
+    tierPolicy,
+    seatOverride: overrides,
+    lcConfig,
+  });
+  const baseline = resolveEffectiveCapabilities({
+    tier,
+    tierPolicy,
+    seatOverride: null,
+    lcConfig,
+  });
+  return CONFIGURABLE_CAPABILITIES.some(
+    ({ key }) => !current[key] && baseline[key] && !actorCapabilities[key],
+  );
+}
+
 interface MemberAccessPanelProps {
   actorTier: SeatTier;
   actorCapabilities: SeatCapabilities;
+  tiers: TierPolicyView[];
+  lcConfig: LcConfig;
   requiresReason: boolean;
   reason: string;
   onReasonChange: (next: string) => void;
@@ -85,6 +117,8 @@ interface MemberAccessPanelProps {
 export function MemberAccessPanel({
   actorTier,
   actorCapabilities,
+  tiers,
+  lcConfig,
   requiresReason,
   reason,
   onReasonChange,
@@ -190,6 +224,14 @@ export function MemberAccessPanel({
     [],
   );
 
+  const tierPolicyByTier = useMemo(() => {
+    const map = new Map<VisibleSeatTier, TierPolicyView>();
+    for (const policy of tiers) {
+      map.set(policy.tier, policy);
+    }
+    return map;
+  }, [tiers]);
+
   const members = useMemo(() => membersQuery.data ?? [], [membersQuery.data]);
   const activeMember = useMemo(
     () => members.find((m) => m.memberId === drawerMemberId) ?? null,
@@ -208,7 +250,7 @@ export function MemberAccessPanel({
       setPendingGovGrant({ key, label });
       return;
     }
-    void overrideMutation.mutateAsync({
+    overrideMutation.mutate({
       memberId: member.memberId,
       payload: {
         [key]: nextValue,
@@ -219,7 +261,7 @@ export function MemberAccessPanel({
 
   const confirmGovGrant = () => {
     if (!activeMember || !pendingGovGrant || missingReason) return;
-    void overrideMutation.mutateAsync({
+    overrideMutation.mutate({
       memberId: activeMember.memberId,
       payload: {
         [pendingGovGrant.key]: true,
@@ -301,6 +343,25 @@ export function MemberAccessPanel({
             </div>
           ))}
         </div>
+      ) : membersQuery.isError ? (
+        <div
+          role="alert"
+          className="panel space-y-3 border-red-400/35 bg-red-500/15 p-6 text-center text-[14px] text-red-200"
+        >
+          <p>
+            {membersQuery.error instanceof Error
+              ? membersQuery.error.message
+              : 'Failed to load member access directory.'}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => void membersQuery.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
       ) : members.length === 0 ? (
         <div className="panel p-6 text-center text-[14px] text-muted">
           No members match the selected filter or search.
@@ -371,7 +432,7 @@ export function MemberAccessPanel({
                     onChange={(e) => {
                       const nextTier = e.target.value as MemberRoleTier;
                       if (nextTier === member.roleTier) return;
-                      void roleMutation.mutateAsync({
+                      roleMutation.mutate({
                         memberId: member.memberId,
                         payload: {
                           roleTier: nextTier,
@@ -429,6 +490,15 @@ export function MemberAccessPanel({
         {activeMember && (() => {
           const canManage = canActorManageTargetTier(actorTier, activeMember.roleTier);
           const hasOverride = hasCustomOverride(activeMember);
+          const resetWouldEscalate =
+            hasOverride &&
+            wouldResetEscalate(
+              activeMember.roleTier,
+              tierPolicyByTier.get(activeMember.roleTier),
+              activeMember.overrides,
+              lcConfig,
+              actorCapabilities,
+            );
           return (
             <div className="space-y-4">
               {activeMember.linkedSeatCode && (
@@ -588,9 +658,14 @@ export function MemberAccessPanel({
                     type="button"
                     size="sm"
                     variant="secondary"
-                    disabled={isBusy || missingReason}
+                    disabled={isBusy || missingReason || resetWouldEscalate}
+                    title={
+                      resetWouldEscalate
+                        ? 'Resetting would restore a permission you do not personally hold.'
+                        : 'Reset all custom overrides to role defaults'
+                    }
                     onClick={() =>
-                      void resetMutation.mutateAsync({
+                      resetMutation.mutate({
                         memberId: activeMember.memberId,
                         auditReason: reason.trim() || undefined,
                       })
