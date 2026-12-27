@@ -22,6 +22,7 @@ import {
   Sparkles,
   SquarePen,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import { isScoreAuthoritySeat } from '@shared/constants';
@@ -34,6 +35,7 @@ import {
   fetchAssistantThreads,
   type AssistantThreadSummary,
 } from '../api/assistant.api';
+import { useNourController } from '../context/NourControllerContext';
 import { useNourChat } from '../hooks/useNourChat';
 import { bindDockRow } from '../utils/dock-magnify';
 import {
@@ -43,6 +45,7 @@ import {
   type MorphRect,
 } from '../utils/nour-morph';
 import {
+  getMemberScopedQuickPrompts,
   getNourQuickPrompts,
   NOUR_GEMINI_ENGINE,
   type NourQuickPrompt,
@@ -84,12 +87,14 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const queryClient = useQueryClient();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const { pinnedMember, initialDraft, clearPinnedMember, consumeInitialDraft } =
+    useNourController();
   const uiContext = useMemo(
     () => ({
       activeRoute: location.pathname,
-      viewingMemberId: searchParams.get('memberId') ?? undefined,
+      viewingMemberId: pinnedMember?.memberId ?? searchParams.get('memberId') ?? undefined,
     }),
-    [location.pathname, searchParams],
+    [location.pathname, pinnedMember?.memberId, searchParams],
   );
   const chat = useNourChat(user?.id ?? null, uiContext);
 
@@ -99,12 +104,22 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
 
   const hasScoreAuthority = isScoreAuthoritySeat(user);
   const quickPrompts = useMemo(
-    () => getNourQuickPrompts(hasScoreAuthority),
-    [hasScoreAuthority],
+    () =>
+      pinnedMember
+        ? getMemberScopedQuickPrompts(pinnedMember, hasScoreAuthority)
+        : getNourQuickPrompts(hasScoreAuthority),
+    [hasScoreAuthority, pinnedMember],
   );
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? '';
 
   const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    if (open && initialDraft) {
+      setDraft(initialDraft);
+      consumeInitialDraft();
+    }
+  }, [open, initialDraft, consumeInitialDraft]);
   const [wide, setWide] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
@@ -1225,6 +1240,26 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
 
                 {/* Docked Footer Composer */}
                 <footer className="safe-bottom shrink-0 border-t border-line bg-surface/85 px-4 py-3">
+                  {pinnedMember && (
+                    <div className="mb-2 flex items-center">
+                      <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-brand-glow/30 bg-brand-soft px-2.5 py-1 text-[12px] text-brand-text">
+                        <span className="shrink-0 text-muted">Context:</span>
+                        <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span dir="auto" className="min-w-0 truncate font-medium text-ink">
+                          {pinnedMember.fullName}
+                          {pinnedMember.orgUnitId ? ` · ${pinnedMember.orgUnitId}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearPinnedMember}
+                          aria-label="Remove pinned member context"
+                          className="press -me-1 ms-0.5 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-white/[0.1] hover:text-ink"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <PromptInput
                     value={draft}
                     onChange={setDraft}

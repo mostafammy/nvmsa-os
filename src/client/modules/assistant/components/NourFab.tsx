@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Sparkles } from 'lucide-react';
 import { useSession } from '../../../core/auth/useSession';
 import { Button } from '../../../ui/Button';
+import { useNourController } from '../context/NourControllerContext';
 import { bindSingleDockPill } from '../utils/dock-magnify';
 import { getCloseDropOffset, type MorphRect } from '../utils/nour-morph';
 
@@ -15,17 +16,22 @@ const LazyNourPanel = lazy(loadNourPanel);
 
 export function NourFab() {
   const { user } = useSession();
-  const [open, setOpen] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
-  const [originRect, setOriginRect] = useState<MorphRect | null>(null);
+  const {
+    isOpen,
+    hasOpened,
+    originRect,
+    closeReason,
+    openNour,
+    toggleNour,
+    closeNour,
+  } = useNourController();
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false,
   );
   const buttonWrapRef = useRef<HTMLDivElement>(null);
   const dockPillRef = useRef<HTMLDivElement>(null);
-  const openRef = useRef(open);
+  const openRef = useRef(isOpen);
   const wasOpenRef = useRef(false);
-  const closeReasonRef = useRef<'drag' | 'default'>('default');
   const dropAnimRef = useRef<Animation | null>(null);
 
   const cancelDropAnimation = useCallback(() => {
@@ -36,23 +42,21 @@ export function NourFab() {
   }, []);
 
   useEffect(() => {
-    openRef.current = open;
-  }, [open]);
+    openRef.current = isOpen;
+  }, [isOpen]);
 
   // Play the mid-air catch & gravity drop settle when closing from the panel morph
   useEffect(() => {
     const el = buttonWrapRef.current;
-    if (open) {
+    if (isOpen) {
       wasOpenRef.current = true;
       cancelDropAnimation();
       return;
     }
-    if (!wasOpenRef.current || !el) return;
+    if (!wasOpenRef.current) return;
     wasOpenRef.current = false;
 
-    const wasDragDismiss = closeReasonRef.current === 'drag';
-    closeReasonRef.current = 'default';
-    if (wasDragDismiss) return;
+    if (!el || closeReason === 'drag') return;
 
     const reduced =
       typeof window !== 'undefined' &&
@@ -108,12 +112,7 @@ export function NourFab() {
         dropAnimRef.current = null;
       }
     };
-  }, [open, cancelDropAnimation]);
-
-  const handleClose = useCallback((reason: 'drag' | 'default' = 'default') => {
-    closeReasonRef.current = reason;
-    setOpen(false);
-  }, []);
+  }, [isOpen, closeReason, cancelDropAnimation]);
 
   useEffect(() => {
     return () => cancelDropAnimation();
@@ -130,17 +129,17 @@ export function NourFab() {
     });
   }, [user]);
 
-  const captureOriginRect = useCallback(() => {
+  const captureOriginRect = useCallback((): MorphRect | null => {
     const rect = buttonWrapRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0 || rect.height === 0) return;
-    setOriginRect({
+    if (!rect || rect.width === 0 || rect.height === 0) return null;
+    return {
       top: rect.top,
       left: rect.left,
       right: rect.right,
       bottom: rect.bottom,
       width: rect.width,
       height: rect.height,
-    });
+    };
   }, []);
 
   useEffect(() => {
@@ -155,26 +154,18 @@ export function NourFab() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
         event.preventDefault();
-        setOpen((prev) => {
-          if (!prev) {
-            captureOriginRect();
-            setHasOpened(true);
-          }
-          return !prev;
-        });
+        toggleNour(captureOriginRect());
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [user, captureOriginRect]);
+  }, [user, captureOriginRect, toggleNour]);
 
   if (!user) return null;
 
   const handleOpen = () => {
     cancelDropAnimation();
-    captureOriginRect();
-    setHasOpened(true);
-    setOpen(true);
+    openNour(captureOriginRect());
   };
 
   const handlePrefetch = () => {
@@ -190,11 +181,11 @@ export function NourFab() {
         style={{
           right: isDesktop ? '1.5rem' : '1rem',
           bottom: isDesktop ? '1.5rem' : '5.25rem',
-          opacity: open ? 0 : 1,
-          transform: open ? 'scale(0.94)' : 'scale(1)',
-          pointerEvents: open ? 'none' : 'auto',
+          opacity: isOpen ? 0 : 1,
+          transform: isOpen ? 'scale(0.94)' : 'scale(1)',
+          pointerEvents: isOpen ? 'none' : 'auto',
           willChange: 'transform, opacity',
-          transition: open
+          transition: isOpen
             ? 'opacity 160ms ease, transform 200ms cubic-bezier(0.32, 0.02, 0.16, 1)'
             : 'opacity 140ms ease',
         }}
@@ -230,9 +221,9 @@ export function NourFab() {
       {hasOpened && (
         <Suspense fallback={null}>
           <LazyNourPanel
-            open={open}
+            open={isOpen}
             originRect={originRect}
-            onClose={handleClose}
+            onClose={closeNour}
           />
         </Suspense>
       )}
