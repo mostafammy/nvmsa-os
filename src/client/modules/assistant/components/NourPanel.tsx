@@ -20,10 +20,9 @@ import {
   Sparkles,
   SquarePen,
   Trash2,
-  User,
   X,
 } from 'lucide-react';
-import { isScoreAuthoritySeat } from '@shared/constants';
+import { isScoreAuthoritySeat, MAX_ATTACHED_CONTEXTS } from '@shared/constants';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
 import { Button } from '../../../ui/Button';
@@ -49,6 +48,7 @@ import {
   NOUR_GEMINI_ENGINE,
   type NourQuickPrompt,
 } from '../utils/nour-prompts';
+import { AttachedContextBar } from './AttachedContextBar';
 import { MemberDisambiguationCard } from './MemberDisambiguationCard';
 import { NourMarkdown } from './NourMarkdown';
 import { formatDurationMs, NourToolCallsSection } from './NourToolCallsSection';
@@ -83,11 +83,14 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const {
+    attachedContexts,
     pinnedMember,
     initialDraft,
     isWide: wide,
     toggleWide,
-    clearPinnedMember,
+    attachContext,
+    removeContext,
+    clearContexts,
     consumeInitialDraft,
   } = useNourController();
   const { isOpen: isInspectorOpen, openMemberInspector } = useMemberInspector();
@@ -95,8 +98,9 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
     () => ({
       activeRoute: location.pathname,
       viewingMemberId: pinnedMember?.memberId ?? searchParams.get('memberId') ?? undefined,
+      attachedContexts: attachedContexts.length > 0 ? [...attachedContexts] : undefined,
     }),
-    [location.pathname, pinnedMember?.memberId, searchParams],
+    [attachedContexts, location.pathname, pinnedMember?.memberId, searchParams],
   );
   const chat = useNourChat(user?.id ?? null, uiContext);
 
@@ -1282,26 +1286,11 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
 
                 {/* Docked Footer Composer */}
                 <footer className="safe-bottom shrink-0 border-t border-line bg-surface/85 px-4 py-3">
-                  {pinnedMember && (
-                    <div className="mb-2 flex items-center">
-                      <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-brand-glow/30 bg-brand-soft px-2.5 py-1 text-[12px] text-brand-text">
-                        <span className="shrink-0 text-muted">Context:</span>
-                        <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span dir="auto" className="min-w-0 truncate font-medium text-ink">
-                          {pinnedMember.fullName}
-                          {pinnedMember.orgUnitId ? ` · ${pinnedMember.orgUnitId}` : ''}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={clearPinnedMember}
-                          aria-label="Remove pinned member context"
-                          className="press inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-white/[0.08] hover:text-ink"
-                        >
-                          <X className="h-3 w-3" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  <AttachedContextBar
+                    items={attachedContexts}
+                    onRemove={removeContext}
+                    onInspectMember={handleInspectMember}
+                  />
                   <PromptInput
                     value={draft}
                     onChange={setDraft}
@@ -1309,6 +1298,11 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                     onStop={chat.stop}
                     canPrepareChanges={hasScoreAuthority}
                     quickPrompts={quickPrompts}
+                    attachedItems={attachedContexts}
+                    onAttachContext={attachContext}
+                    onRemoveContext={removeContext}
+                    onClearContexts={clearContexts}
+                    maxContexts={MAX_ATTACHED_CONTEXTS}
                     onSubmit={(text) => {
                       shouldAutoScrollRef.current = true;
                       void chat.sendMessage(text);
