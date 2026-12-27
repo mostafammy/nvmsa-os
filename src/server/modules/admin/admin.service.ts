@@ -645,6 +645,20 @@ export class AdminService {
     ]);
 
     const mergedOverrides = mergeOverrides(currentOverride?.overrides, input);
+    const beforeEffective = resolveEffectiveCapabilities({
+      tier: seat.tier,
+      tierPolicy,
+      seatOverride: currentOverride?.overrides,
+      lcConfig,
+    });
+    const afterEffective = resolveEffectiveCapabilities({
+      tier: seat.tier,
+      tierPolicy,
+      seatOverride: mergedOverrides,
+      lcConfig,
+    });
+    assertNoEffectiveEscalation(validActor, beforeEffective, afterEffective);
+
     const nowIso = this.clock().toISOString();
     const saved = await this.repo.upsertSeatOverrideAtomic({
       seatCode: seat.seatCode,
@@ -848,6 +862,20 @@ export class AdminService {
     ]);
 
     const mergedOverrides = mergeOverrides(currentOverride?.overrides, input);
+    const beforeEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy,
+      seatOverride: currentOverride?.overrides,
+      lcConfig,
+    });
+    const afterEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy,
+      seatOverride: mergedOverrides,
+      lcConfig,
+    });
+    assertNoEffectiveEscalation(validActor, beforeEffective, afterEffective);
+
     const nowIso = this.clock().toISOString();
     const saved = await this.repo.upsertMemberOverrideAtomic({
       memberId: member.id,

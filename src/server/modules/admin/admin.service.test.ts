@@ -555,4 +555,48 @@ describe('AdminService Governance & Authority Hierarchy', () => {
     const byQuery = await service.listMembersAccess({ q: 'HASSAN' }, secgenActor);
     expect(byQuery.map((m) => m.memberId)).toEqual(['mem-1']);
   });
+
+  it('blocks single-field null override reset that would re-enable a tier-granted capability the actor lacks (seat override)', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS, SEED_MEMBERS);
+    const service = new AdminService(repo);
+
+    // SecGen (who holds canApproveScores) enables it on eb_treasurer tier, then overrides TREAS to false
+    await service.updateTierPolicy('eb_treasurer', { canApproveScores: true }, secgenActor);
+    await service.updateSeatOverride('TREAS', { canApproveScores: false }, secgenActor);
+
+    // President lacks canApproveScores: clearing TREAS override with null would re-enable it from tier policy
+    await expect(
+      service.updateSeatOverride('TREAS', { canApproveScores: null }, presActor),
+    ).rejects.toThrow(/canApproveScores/);
+    await expect(
+      service.updateSeatOverride('TREAS', { canApproveScores: null }, presActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Verify override stayed false
+    const overview = await service.getPermissionsOverview(presActor);
+    expect(
+      overview.seats.find((s) => s.seatCode === 'TREAS')?.effectiveCapabilities.canApproveScores,
+    ).toBe(false);
+  });
+
+  it('blocks single-field null override reset that would re-enable a tier-granted capability the actor lacks (member override)', async () => {
+    const repo = new InMemoryAdminRepository(SEED_UNITS, SEED_SEATS, SEED_MEMBERS);
+    const service = new AdminService(repo);
+
+    // SecGen (who holds canApproveScores) enables it on coordinator tier, then overrides mem-2 to false
+    await service.updateTierPolicy('coordinator', { canApproveScores: true }, secgenActor);
+    await service.updateMemberOverride('mem-2', { canApproveScores: false }, secgenActor);
+
+    // President lacks canApproveScores: clearing mem-2 override with null would re-enable it from tier policy
+    await expect(
+      service.updateMemberOverride('mem-2', { canApproveScores: null }, presActor),
+    ).rejects.toThrow(/canApproveScores/);
+    await expect(
+      service.updateMemberOverride('mem-2', { canApproveScores: null }, presActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Verify override stayed false
+    const members = await service.listMembersAccess({ q: 'omar' }, presActor);
+    expect(members[0]?.effectiveCapabilities.canApproveScores).toBe(false);
+  });
 });
