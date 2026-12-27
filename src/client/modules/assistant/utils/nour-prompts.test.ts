@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectSpeechLang,
+  getMemberScopedQuickPrompts,
   getNourQuickPrompts,
   NOUR_GEMINI_ENGINE,
   NOUR_MODELS,
@@ -51,5 +52,46 @@ describe('nour-prompts', () => {
     expect(detectSpeechLang('Check نتيجتي')).toBe('ar-EG');
     expect(detectSpeechLang('Explain my score')).toBe('en-US');
     expect(detectSpeechLang('')).toBe('en-US');
+  });
+
+  it('returns read-only member-scoped prompts without authority actions when canPrepareChanges is false', () => {
+    const member = {
+      memberId: 'NVMSA-2627-019',
+      fullName: 'Ahmed Ali',
+      orgUnitId: 'SCOME',
+    };
+    const prompts = getMemberScopedQuickPrompts(member, false);
+    const ids = prompts.map((p) => p.id);
+
+    expect(ids).toEqual(['member-summary', 'member-ledger', 'member-summary-ar']);
+    expect(ids).not.toContain('member-prepare-change');
+    expect(ids).not.toContain('member-verify-integrity');
+
+    for (const prompt of prompts) {
+      expect(prompt.prompt).toContain('NVMSA-2627-019');
+    }
+
+    const arabicPrompt = prompts.find((p) => p.id === 'member-summary-ar');
+    expect(arabicPrompt?.dir).toBe('rtl');
+  });
+
+  it('includes member-verify-integrity and member-prepare-change when canPrepareChanges is true', () => {
+    const member = {
+      memberId: 'NVMSA-2627-019',
+      fullName: 'Ahmed Ali',
+      orgUnitId: 'SCOME',
+    };
+    const prompts = getMemberScopedQuickPrompts(member, true);
+    const ids = prompts.map((p) => p.id);
+
+    expect(ids).toContain('member-summary');
+    expect(ids).toContain('member-ledger');
+    expect(ids).toContain('member-summary-ar');
+    expect(ids).toContain('member-verify-integrity');
+    expect(ids).toContain('member-prepare-change');
+
+    for (const prompt of prompts) {
+      expect(prompt.prompt).toContain('NVMSA-2627-019');
+    }
   });
 });

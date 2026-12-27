@@ -108,10 +108,68 @@ const AUTHORITY_QUICK_PROMPTS: readonly NourQuickPrompt[] = [
   },
 ];
 
+export interface PinnedNourMember {
+  memberId: string;
+  fullName: string;
+  orgUnitId?: string;
+}
+
 export function getNourQuickPrompts(canPrepareChanges: boolean): readonly NourQuickPrompt[] {
   return canPrepareChanges
     ? [...BASE_QUICK_PROMPTS, ...AUTHORITY_QUICK_PROMPTS]
     : BASE_QUICK_PROMPTS;
+}
+
+export function getMemberScopedQuickPrompts(
+  member: PinnedNourMember,
+  canPrepareChanges: boolean,
+): readonly NourQuickPrompt[] {
+  const scopeLabel = member.orgUnitId
+    ? `${member.fullName} · ${member.orgUnitId}`
+    : member.fullName;
+
+  const basePrompts: readonly NourQuickPrompt[] = [
+    {
+      id: 'member-summary',
+      label: 'Explain score breakdown',
+      prompt: `Explain the current score breakdown for ${member.memberId} (${member.fullName})`,
+      description: `Pillar totals & rank for ${scopeLabel}`,
+    },
+    {
+      id: 'member-ledger',
+      label: 'Recent ledger entries',
+      prompt: `Show recent score ledger entries for ${member.memberId} (${member.fullName})`,
+      description: 'Latest audited score updates',
+    },
+    {
+      id: 'member-summary-ar',
+      label: 'اشرح نقاط العضو',
+      prompt: `اشرح نقاط العضو ${member.memberId} (${member.fullName}) وتفاصيل الأعمدة`,
+      description: 'ملخص النقاط والأعمدة بالعربية',
+      dir: 'rtl',
+    },
+  ];
+
+  if (!canPrepareChanges) {
+    return basePrompts;
+  }
+
+  const authorityPrompts: readonly NourQuickPrompt[] = [
+    {
+      id: 'member-verify-integrity',
+      label: 'Verify score integrity',
+      prompt: `Verify score integrity for ${member.memberId}`,
+      description: 'Cross-check ledger, summary & audit',
+    },
+    {
+      id: 'member-prepare-change',
+      label: 'Prepare score change',
+      prompt: `Prepare a score change for ${member.memberId}`,
+      description: 'Draft a confirmation-gated review card',
+    },
+  ];
+
+  return [...basePrompts, ...authorityPrompts];
 }
 
 export function detectSpeechLang(text: string): string {
