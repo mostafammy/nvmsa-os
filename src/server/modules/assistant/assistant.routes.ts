@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import {
   AppendProposalMembersInputSchema,
   AssistantChatInputSchema,
+  AssistantContextSearchQuerySchema,
   ConfirmProposalInputSchema,
 } from '@shared/schemas';
 import type { AssistantStreamEvent } from '@shared/types';
@@ -26,6 +27,7 @@ import {
   ScoringQueryService,
 } from '../scoring';
 import { VercelAiGeminiRunner } from './adapters/vercel-ai-gemini.adapter';
+import { createDefaultContextSearchService } from './context-search';
 import { D1AssistantProposalRepository } from './repositories/assistant-proposal.repository';
 import { NourOrchestratorService } from './services/nour-orchestrator.service';
 import { ProposalExecutionService } from './services/proposal-execution.service';
@@ -117,6 +119,11 @@ function createAssistantContainer(env: Env) {
     scoringRepo.supportsAtomicProposalClaim,
     ingestionService,
   );
+  const contextSearchService = createDefaultContextSearchService({
+    registryRepo: scoringRepo,
+    ruleRepo: scoringRepo,
+    readRepo: scoringRepo,
+  });
 
   return {
     scoringRepo,
@@ -127,6 +134,7 @@ function createAssistantContainer(env: Env) {
     memberResolver,
     prepService,
     execService,
+    contextSearchService,
   };
 }
 
@@ -324,4 +332,17 @@ export const assistantRoutes = new Hono<AppEnv>()
     const deleted = await proposalRepo.deleteThreadForUser(c.req.param('id'), actor.id);
     c.header('Cache-Control', 'private, no-store');
     return c.json({ deleted });
-  });
+  })
+  .get(
+    '/context/search',
+    requireAuthenticated(),
+    zValidator('query', AssistantContextSearchQuerySchema),
+    async (c) => {
+      const actor = c.get('user')!;
+      const query = c.req.valid('query');
+      const { contextSearchService } = createAssistantContainer(c.env);
+      const result = await contextSearchService.search(query, actor);
+      c.header('Cache-Control', 'private, no-store');
+      return c.json(result);
+    },
+  );

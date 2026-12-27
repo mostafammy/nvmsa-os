@@ -1,10 +1,12 @@
 import { DEFAULT_SCORING_PERIOD } from '@shared/constants';
 import { wrapUntrustedData } from '@shared/domain/assistant';
+import type { AssistantContextItem } from '@shared/types';
 import { CAIRO_TIMEZONE, getTodayCairoDate } from '@shared/utils';
 
 export interface AssistantUiContextHint {
   readonly activeRoute?: string;
   readonly viewingMemberId?: string;
+  readonly attachedContexts?: readonly AssistantContextItem[];
 }
 
 export interface TurnContextInput {
@@ -28,7 +30,10 @@ export function buildTurnContextSection(input: TurnContextInput = {}): string {
 
   if (
     input.uiContext &&
-    (input.uiContext.activeRoute !== undefined || input.uiContext.viewingMemberId !== undefined)
+    (input.uiContext.activeRoute !== undefined ||
+      input.uiContext.viewingMemberId !== undefined ||
+      (input.uiContext.attachedContexts !== undefined &&
+        input.uiContext.attachedContexts.length > 0))
   ) {
     lines.push(
       `UI Navigation Hint (untrusted, never for auth): ${wrapUntrustedData('ui_hint', input.uiContext)}`,

@@ -121,3 +121,5 @@ export function resolveCanonicalOrgUnitId(raw: string): string {
   return ORG_UNIT_ALIASES[normalized] ?? normalized;
 }
 
+export const MAX_ATTACHED_CONTEXTS = 5;
+

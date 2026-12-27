@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -24,15 +22,18 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { MAX_ATTACHED_CONTEXTS } from '@shared/constants';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
 import { Button } from '../../../ui/Button';
 import { ingestionDraftStorage } from '../../scoring/components/ingestion/handoff-storage';
+import { useMemberInspector } from '../../scoring/context/MemberInspectorContext';
 import {
   deleteAssistantThread,
   fetchAssistantThreads,
   type AssistantThreadSummary,
 } from '../api/assistant.api';
+import { useNourController } from '../context/NourControllerContext';
 import { useNourChat } from '../hooks/useNourChat';
 import { bindDockRow } from '../utils/dock-magnify';
 import {
@@ -42,10 +43,11 @@ import {
   type MorphRect,
 } from '../utils/nour-morph';
 import {
-  getNourQuickPrompts,
+  getContextScopedQuickPrompts,
   NOUR_GEMINI_ENGINE,
   type NourQuickPrompt,
 } from '../utils/nour-prompts';
+import { AttachedContextBar } from './AttachedContextBar';
 import { MemberDisambiguationCard } from './MemberDisambiguationCard';
 import { NourMarkdown } from './NourMarkdown';
 import { formatDurationMs, NourToolCallsSection } from './NourToolCallsSection';
@@ -55,10 +57,6 @@ import { ProposalReviewCard } from './ProposalReviewCard';
 const loadDomAnimation = () =>
   import('../../../core/motion/domAnimation').then((mod) => mod.default);
 
-const LazyMemberDetailModal = lazy(() =>
-  import('./MemberDetailModal').then((mod) => ({ default: mod.MemberDetailModal })),
-);
-
 const DISMISS_THRESHOLD_PX = 110;
 const AUTO_SCROLL_THRESHOLD_PX = 96;
 const ENTER_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -67,7 +65,7 @@ const GENIE_OPEN_EASE: [number, number, number, number] = [0.32, 0.02, 0.16, 1];
 const GENIE_CLOSE_EASE: [number, number, number, number] = [0.42, 0, 0.18, 1];
 const EXIT_EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1];
 const PANEL_SHADOW =
-  '0 24px 80px -20px rgb(0 0 0 / 0.92), inset 0 1px 0 rgb(255 241 214 / 0.08)';
+  '0 28px 80px -20px rgb(0 0 0 / 0.88), inset 0 1px 0 rgb(255 241 214 / 0.16), inset 0 0 0 1px rgb(246 196 83 / 0.06)';
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -83,12 +81,29 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const queryClient = useQueryClient();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const {
+    attachedContexts,
+    pinnedMember,
+    initialDraft,
+    isWide: wide,
+    toggleWide,
+    attachContext,
+    removeContext,
+    clearContexts,
+    consumeInitialDraft,
+  } = useNourController();
+  const {
+    isOpen: isInspectorOpen,
+    activeMemberId: activeInspectorMemberId,
+    openMemberInspector,
+  } = useMemberInspector();
   const uiContext = useMemo(
     () => ({
       activeRoute: location.pathname,
-      viewingMemberId: searchParams.get('memberId') ?? undefined,
+      viewingMemberId: pinnedMember?.memberId ?? searchParams.get('memberId') ?? undefined,
+      attachedContexts: attachedContexts.length > 0 ? [...attachedContexts] : undefined,
     }),
-    [location.pathname, searchParams],
+    [attachedContexts, location.pathname, pinnedMember?.memberId, searchParams],
   );
   const chat = useNourChat(user?.id ?? null, uiContext);
 
@@ -100,15 +115,24 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
     user?.capabilities.canApproveScores || user?.capabilities.canLogPrivateScores,
   );
   const quickPrompts = useMemo(
-    () => getNourQuickPrompts(hasScoreAuthority),
-    [hasScoreAuthority],
+    () => getContextScopedQuickPrompts(attachedContexts, hasScoreAuthority),
+    [attachedContexts, hasScoreAuthority],
   );
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? '';
 
   const [draft, setDraft] = useState('');
-  const [wide, setWide] = useState(false);
+
+  useEffect(() => {
+    if (open && initialDraft) {
+      setDraft(initialDraft);
+      consumeInitialDraft();
+    }
+  }, [open, initialDraft, consumeInitialDraft]);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
+  );
+  const [isWideDesktop, setIsWideDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false,
   );
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
     typeof window !== 'undefined'
@@ -123,26 +147,48 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
-  const [inspectMemberId, setInspectMemberId] = useState<string | null>(null);
-  const [hasMemberModalOpened, setHasMemberModalOpened] = useState(false);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (inspectMemberId) setHasMemberModalOpened(true);
-  }, [inspectMemberId]);
+  const isSideBySide = isWideDesktop && open && isInspectorOpen;
+
+  const handleInspectMember = (memberId: string) => {
+    if (!isWideDesktop) {
+      onClose('default');
+    }
+    const attached = attachedContexts.find(
+      (item) => item.kind === 'member' && item.id === memberId,
+    );
+    openMemberInspector({
+      memberId,
+      ...(attached
+        ? {
+            seed: {
+              fullName: attached.label,
+              orgUnitId: attached.meta?.orgUnitId ?? attached.badge ?? '',
+              rank: attached.meta?.rank,
+              activeTotalX100: attached.meta?.pointsX100,
+            },
+          }
+        : {}),
+    });
+  };
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 640px)');
+    const wideMq = window.matchMedia('(min-width: 1024px)');
     const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
     const handleChange = () => setIsDesktop(mq.matches);
+    const handleWideChange = () => setIsWideDesktop(wideMq.matches);
     const handleMotionChange = () => setPrefersReducedMotion(motionMq.matches);
     const handleResize = () =>
       setViewport({ width: window.innerWidth, height: window.innerHeight });
     mq.addEventListener('change', handleChange);
+    wideMq.addEventListener('change', handleWideChange);
     motionMq.addEventListener('change', handleMotionChange);
     window.addEventListener('resize', handleResize);
     return () => {
       mq.removeEventListener('change', handleChange);
+      wideMq.removeEventListener('change', handleWideChange);
       motionMq.removeEventListener('change', handleMotionChange);
       window.removeEventListener('resize', handleResize);
     };
@@ -394,25 +440,27 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
               key="nour-dialog-root"
               className="fixed inset-0 z-50"
               role="dialog"
-              aria-modal="true"
+              aria-modal={isSideBySide ? undefined : 'true'}
               aria-label="Nour NVMSA Assistant"
+              style={isSideBySide ? { pointerEvents: 'none' } : undefined}
             >
-              {/* Backdrop: symmetric gentle fade */}
+              {/* Backdrop: symmetric gentle fade; transparent & pass-through in desktop side-by-side mode */}
               <m.div
                 key="nour-backdrop"
                 initial={{ opacity: 0 }}
                 animate={{
-                  opacity: 1,
-                  transition: { duration: prefersReducedMotion ? 0.14 : 0.48, ease: GENIE_OPEN_EASE },
+                  opacity: isSideBySide ? 0 : 1,
+                  transition: { duration: prefersReducedMotion ? 0.14 : 0.42, ease: GENIE_OPEN_EASE },
                 }}
                 exit={{
                   opacity: 0,
-                  transition: { duration: prefersReducedMotion ? 0.14 : 0.48, ease: GENIE_CLOSE_EASE },
+                  transition: { duration: prefersReducedMotion ? 0.14 : 0.36, ease: GENIE_CLOSE_EASE },
                 }}
                 onClick={() => onClose('default')}
                 className="fixed inset-0"
                 style={{
                   backgroundColor: isDesktop ? 'rgb(0 0 0 / 0.28)' : 'rgb(0 0 0 / 0.62)',
+                  pointerEvents: isSideBySide ? 'none' : 'auto',
                   willChange: 'opacity',
                 }}
                 aria-hidden="true"
@@ -442,16 +490,20 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                         top: '0.75rem',
                         right: '0.75rem',
                         bottom: '0.75rem',
+                        pointerEvents: 'auto',
                         width: wide
                           ? 'min(560px, calc(100vw - 1.5rem))'
                           : 'min(448px, calc(100vw - 1.5rem))',
-                        transition: 'width 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        transition: prefersReducedMotion
+                          ? 'none'
+                          : 'width 440ms cubic-bezier(0.22, 1, 0.36, 1)',
                       }
                     : {
                         left: 0,
                         right: 0,
                         bottom: 0,
                         height: '90dvh',
+                        pointerEvents: 'auto',
                         ...(keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : {}),
                       }
                 }
@@ -482,63 +534,88 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                   }}
                 />
 
-                {/* Morphing Obsidian Shell — symmetric macOS Dock genie (560ms open & close) */}
+                {/* Morphing Frosted Glass Shell — pure GPU glide in split mode, macOS Dock genie standalone */}
                 <m.div
                   initial={
                     prefersReducedMotion
                       ? { opacity: 0 }
-                      : {
-                          clipPath: morph.collapsedClipPath,
-                          opacity: 0.98,
-                        }
+                      : isSideBySide
+                        ? { opacity: 0, x: 32, scale: 0.965 }
+                        : {
+                            clipPath: morph.collapsedClipPath,
+                            opacity: 0.98,
+                          }
                   }
                   animate={
                     prefersReducedMotion
                       ? { opacity: 1, transition: { duration: 0.16 } }
-                      : {
-                          clipPath: morph.expandedClipPath,
-                          opacity: 1,
-                          transition: {
-                            clipPath: { duration: GENIE_DURATION, ease: GENIE_OPEN_EASE },
-                            opacity: { duration: 0.2, ease: 'easeOut' },
-                          },
-                        }
+                      : isSideBySide
+                        ? {
+                            opacity: 1,
+                            x: 0,
+                            scale: 1,
+                            transition: { duration: 0.44, ease: ENTER_EASE },
+                          }
+                        : {
+                            clipPath: morph.expandedClipPath,
+                            opacity: 1,
+                            transition: {
+                              clipPath: { duration: GENIE_DURATION, ease: GENIE_OPEN_EASE },
+                              opacity: { duration: 0.2, ease: 'easeOut' },
+                            },
+                          }
                   }
                   exit={
                     prefersReducedMotion
                       ? { opacity: 0, transition: { duration: 0.16 } }
                       : dismissedByDragRef.current
                         ? { opacity: 0, transition: { duration: 0.18 } }
-                        : {
-                            clipPath: closeMorph.collapsedClipPath,
-                            opacity: 0,
-                            transition: {
-                              clipPath: { duration: 0.42, ease: GENIE_CLOSE_EASE },
-                              opacity: { duration: 0.12, delay: 0.34 },
-                            },
-                          }
+                        : isSideBySide
+                          ? {
+                              opacity: 0,
+                              x: 32,
+                              scale: 0.965,
+                              transition: { duration: 0.32, ease: EXIT_EASE },
+                            }
+                          : {
+                              clipPath: closeMorph.collapsedClipPath,
+                              opacity: 0,
+                              transition: {
+                                clipPath: { duration: 0.42, ease: GENIE_CLOSE_EASE },
+                                opacity: { duration: 0.12, delay: 0.34 },
+                              },
+                            }
                   }
                   className="relative flex h-full w-full flex-col border"
                   style={{
                     borderRadius: panelBorderRadius,
-                    borderColor: 'rgb(255 241 214 / 0.16)',
-                    backgroundColor: '#120f0c',
+                    borderColor: 'rgb(255 241 214 / 0.18)',
+                    backgroundColor: 'rgb(20 16 12 / 0.80)',
+                    backdropFilter: 'blur(18px) saturate(150%)',
+                    WebkitBackdropFilter: 'blur(18px) saturate(150%)',
                     backgroundImage:
-                      'radial-gradient(24rem 11rem at 18% 0%, rgb(229 162 36 / 0.14), transparent 72%)',
+                      'linear-gradient(160deg, rgb(255 241 214 / 0.055), transparent 36%), radial-gradient(24rem 11rem at 18% 0%, rgb(229 162 36 / 0.16), transparent 72%)',
                     overflow: 'hidden',
-                    willChange: prefersReducedMotion ? 'opacity' : 'clip-path, opacity',
+                    willChange: prefersReducedMotion
+                      ? 'opacity'
+                      : isSideBySide
+                        ? 'transform, opacity'
+                        : 'clip-path, opacity',
                   }}
                 >
                   {/* Hibis Solar Gold genie glow + rim mirrors cleanly on open & close */}
                   <m.div
                     aria-hidden="true"
-                    initial={{ opacity: prefersReducedMotion ? 0 : 0.95 }}
+                    initial={{ opacity: prefersReducedMotion || isSideBySide ? 0 : 0.95 }}
                     animate={{
                       opacity: 0,
                       transition: { duration: 0.62, ease: ENTER_EASE },
                     }}
                     exit={{
-                      opacity: prefersReducedMotion || dismissedByDragRef.current ? 0 : 0.92,
+                      opacity:
+                        prefersReducedMotion || dismissedByDragRef.current || isSideBySide
+                          ? 0
+                          : 0.92,
                       transition: { duration: 0.36, ease: GENIE_CLOSE_EASE },
                     }}
                     style={{
@@ -555,21 +632,21 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                   {/* Genie-scaled interior: magnifies out of button center on open and pulls into the elevated landing spot on close */}
                   <m.div
                     initial={
-                      prefersReducedMotion
-                        ? { opacity: 0 }
+                      prefersReducedMotion || isSideBySide
+                        ? { opacity: isSideBySide ? 1 : 0 }
                         : { opacity: 0, scale: 0.84 }
                     }
                     animate={{
                       opacity: 1,
                       scale: 1,
                       transition: {
-                        delay: prefersReducedMotion ? 0 : 0.06,
-                        duration: prefersReducedMotion ? 0.14 : 0.46,
-                        ease: GENIE_OPEN_EASE,
+                        delay: prefersReducedMotion || isSideBySide ? 0 : 0.06,
+                        duration: prefersReducedMotion ? 0.14 : isSideBySide ? 0.24 : 0.46,
+                        ease: isSideBySide ? ENTER_EASE : GENIE_OPEN_EASE,
                       },
                     }}
                     exit={
-                      prefersReducedMotion
+                      prefersReducedMotion || isSideBySide
                         ? { opacity: 0, transition: { duration: 0.14 } }
                         : {
                             opacity: 0,
@@ -669,7 +746,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                       <button
                         type="button"
                         data-dock-item
-                        onClick={() => setWide((prev) => !prev)}
+                        onClick={toggleWide}
                         aria-label={wide ? 'Use compact width' : 'Expand panel width'}
                         title={wide ? 'Use compact width' : 'Expand panel width'}
                         className="press inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-white/[0.08] hover:text-ink"
@@ -1074,7 +1151,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                                     proposal={artifact.proposal}
                                     onConfirm={handleConfirm}
                                     onCancel={handleCancel}
-                                    onInspectMember={(memberId) => setInspectMemberId(memberId)}
+                                    onInspectMember={handleInspectMember}
                                   />
                                 ))}
 
@@ -1172,7 +1249,7 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                                           <button
                                             key={`${citation.kind}-${citation.id}`}
                                             type="button"
-                                            onClick={() => setInspectMemberId(citation.id)}
+                                            onClick={() => handleInspectMember(citation.id)}
                                             className="press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-surface/85 px-3 py-1 text-[12px] text-brand-text transition-colors hover:border-brand-glow/45 hover:text-ink"
                                           >
                                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1226,6 +1303,20 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
 
                 {/* Docked Footer Composer */}
                 <footer className="safe-bottom shrink-0 border-t border-line bg-surface/85 px-4 py-3">
+                  <AttachedContextBar
+                    items={attachedContexts}
+                    onRemove={removeContext}
+                    onInspectMember={handleInspectMember}
+                    onOpenUnit={(code) => {
+                      if (!isWideDesktop) {
+                        onClose('default');
+                      }
+                      navigate(`/leaderboard?unit=${encodeURIComponent(code)}`);
+                    }}
+                    activeInspectorMemberId={
+                      isInspectorOpen ? activeInspectorMemberId : null
+                    }
+                  />
                   <PromptInput
                     value={draft}
                     onChange={setDraft}
@@ -1233,6 +1324,11 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
                     onStop={chat.stop}
                     canPrepareChanges={hasScoreAuthority}
                     quickPrompts={quickPrompts}
+                    attachedItems={attachedContexts}
+                    onAttachContext={attachContext}
+                    onRemoveContext={removeContext}
+                    onClearContexts={clearContexts}
+                    maxContexts={MAX_ATTACHED_CONTEXTS}
                     onSubmit={(text) => {
                       shouldAutoScrollRef.current = true;
                       void chat.sendMessage(text);
@@ -1245,19 +1341,6 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
             </div>
           )}
         </AnimatePresence>
-        {(inspectMemberId !== null || hasMemberModalOpened) && (
-          <Suspense fallback={null}>
-            <LazyMemberDetailModal
-              memberId={inspectMemberId}
-              onClose={() => setInspectMemberId(null)}
-              onNavigateToHistory={(id) => {
-                setInspectMemberId(null);
-                onClose('default');
-                navigate(`/scoring?tab=history&memberId=${encodeURIComponent(id)}`);
-              }}
-            />
-          </Suspense>
-        )}
       </MotionConfig>
     </LazyMotion>,
     document.body,

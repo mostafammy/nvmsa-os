@@ -3,13 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Award, Check, Copy, Download, LogIn, Trophy } from 'lucide-react';
 import { LazyMotion, MotionConfig } from 'motion/react';
-import type { LeaderboardEntryView } from '@shared/types';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
 import { Button } from '../../../ui/Button';
 import { fetchLeaderboard, scoringKeys } from '../api/scoring.queries';
 import { LeaderboardTable } from '../components/LeaderboardTable';
-import { MemberProfileModal } from '../components/MemberProfileModal';
+import { useMemberInspector } from '../context/MemberInspectorContext';
 
 const LazyScoringExportModal = lazy(() =>
   import('../components/ScoringExportModal').then((m) => ({ default: m.ScoringExportModal })),
@@ -21,11 +20,9 @@ const loadDomAnimation = () =>
 export function LeaderboardPage() {
   const { user, signInWithGoogle } = useSession();
   const { pushToast } = useToast();
+  const { openMemberInspector } = useMemberInspector();
   const [searchParams, setSearchParams] = useSearchParams();
   const [copied, setCopied] = useState(false);
-  const [selectedMember, setSelectedMember] = useState<LeaderboardEntryView | null>(null);
-  const [selectedOrigin, setSelectedOrigin] = useState<HTMLElement | null>(null);
-  const [profileOpen, setProfileOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [hasExportOpened, setHasExportOpened] = useState(false);
   const [exportOrigin, setExportOrigin] = useState<HTMLElement | null>(null);
@@ -160,22 +157,25 @@ export function LeaderboardPage() {
               entries={leaderboardQuery.data?.entries ?? []}
               currentMemberId={user?.memberId ?? null}
               onSelectMember={(entry, originElement) => {
-                setSelectedOrigin(originElement);
-                setSelectedMember(entry);
-                setProfileOpen(true);
+                openMemberInspector({
+                  memberId: entry.memberId,
+                  period: periodParam,
+                  originElement,
+                  seed: {
+                    fullName: entry.fullName,
+                    orgUnitId: entry.orgUnitId,
+                    rank: entry.rank,
+                    activeTotalX100: entry.activeTotalX100,
+                    approvedEntryCount: entry.approvedEntryCount,
+                    repPointsX100: entry.repPointsX100,
+                    mgrPointsX100: entry.mgrPointsX100,
+                    corePointsX100: entry.corePointsX100,
+                  },
+                });
               }}
             />
           )}
         </section>
-
-        <MemberProfileModal
-          entry={selectedMember}
-          open={profileOpen}
-          onClose={() => setProfileOpen(false)}
-          originElement={selectedOrigin}
-          currentMemberId={user?.memberId ?? null}
-          period={periodParam}
-        />
 
         {canExport && (exportOpen || hasExportOpened) && (
           <Suspense fallback={null}>

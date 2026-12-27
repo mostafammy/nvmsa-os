@@ -105,7 +105,7 @@ function OrgUnitPicker({
               className={`min-h-10 cursor-pointer rounded-[10px] text-[13px] transition-colors ${
                 active
                   ? 'bg-brand font-semibold text-brand-ink shadow-[0_0_14px_-4px_rgb(229_162_36/0.6)]'
-                  : 'font-medium text-ink-soft hover:bg-white/[0.06] hover:text-ink'
+                  : 'font-medium text-ink-soft hover:bg-white/[0.08] hover:text-ink'
               }`}
             >
               {unit.code}
@@ -441,7 +441,7 @@ export function BookingSheet({
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               <div>
                 <p className="font-medium">This day was just booked</p>
-                <p className="mt-0.5 leading-relaxed text-amber-200/90">
+                <p className="mt-0.5 leading-relaxed text-amber-200">
                   Occupied by <strong>{conflictInfo.winner.orgUnitId}</strong>:{' '}
                   {conflictInfo.winner.title}
                 </p>
@@ -465,7 +465,7 @@ export function BookingSheet({
             className="space-y-3 rounded-2xl border border-red-400/35 bg-red-500/15 p-4 text-[13px] text-red-100"
           >
             <p className="font-medium">Updated concurrently (v{staleLatest.version})</p>
-            <p className="text-red-200/90">
+            <p className="text-red-200">
               Latest title: <strong>{staleLatest.title}</strong> ({staleLatest.orgUnitId})
             </p>
             <Button

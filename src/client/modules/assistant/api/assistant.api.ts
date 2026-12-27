@@ -1,5 +1,7 @@
 import type {
   AssistantChatInput,
+  AssistantContextKind,
+  AssistantContextSearchResponse,
   AssistantProposalView,
   AssistantStreamEvent,
   AssistantUiArtifact,
@@ -105,6 +107,34 @@ export async function appendAssistantProposalMembers(
   });
   if (!res.ok) throw await parseApiError(res, 'Could not add selected members to review card');
   return (await res.json()) as { proposal: AssistantProposalView };
+}
+
+export async function searchAssistantContext(params: {
+  q: string;
+  kinds?: readonly AssistantContextKind[];
+  limit?: number;
+  offset?: number;
+  signal?: AbortSignal;
+}): Promise<AssistantContextSearchResponse> {
+  const search = new URLSearchParams();
+  search.set('q', params.q);
+  if (params.kinds && params.kinds.length > 0) {
+    search.set('kinds', params.kinds.join(','));
+  }
+  if (params.limit !== undefined) {
+    search.set('limit', String(params.limit));
+  }
+  if (params.offset !== undefined && params.offset > 0) {
+    search.set('offset', String(params.offset));
+  }
+
+  const res = await fetch(`/api/v1/assistant/context/search?${search.toString()}`, {
+    method: 'GET',
+    credentials: 'include',
+    signal: params.signal,
+  });
+  if (!res.ok) throw await parseApiError(res, 'Could not search context items');
+  return (await res.json()) as AssistantContextSearchResponse;
 }
 
 export async function streamNourChat(

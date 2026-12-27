@@ -101,7 +101,7 @@ export function SafeAreaHeader({ title, subtitle }: SafeAreaHeaderProps) {
                         `press inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-colors duration-150 ${
                           isActive
                             ? 'bg-brand text-brand-ink font-semibold shadow-[0_0_16px_-6px_rgb(229_162_36/0.65)]'
-                            : 'text-ink-soft hover:bg-white/[0.06] hover:text-ink'
+                            : 'text-ink-soft hover:bg-white/[0.08] hover:text-ink'
                         }`
                       }
                       style={{ willChange: 'transform', transformOrigin: 'center bottom' }}

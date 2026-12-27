@@ -15,6 +15,10 @@ interface BottomSheetProps {
   subtitle?: string;
   onClose: () => void;
   originElement?: HTMLElement | null;
+  glass?: boolean;
+  offsetEndPx?: number;
+  disableEscape?: boolean;
+  disableFocusTrap?: boolean;
   children: ReactNode;
 }
 
@@ -31,6 +35,23 @@ const MORPH_CLOSE_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const ENTER_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const EXIT_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
+const SPLIT_MOTION_MS = 440;
+const SPLIT_MOTION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+function computeSplitTransform(offsetEndPx: number, viewportWidth: number): string {
+  if (offsetEndPx <= 0 || viewportWidth < 1024) {
+    return 'none';
+  }
+  const leftZoneStart = 24;
+  const leftZoneEnd = viewportWidth - offsetEndPx - 20;
+  const availableWidth = Math.max(320, leftZoneEnd - leftZoneStart);
+  const naturalSheetWidth = Math.min(512, viewportWidth - 48);
+  const fitScale = Math.min(1, availableWidth / naturalSheetWidth);
+  const targetCenter = (leftZoneStart + leftZoneEnd) / 2;
+  const shiftX = Math.round(targetCenter - viewportWidth / 2);
+  return `translate3d(${shiftX}px, 0, 0) scale(${fitScale.toFixed(3)})`;
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -46,21 +67,7 @@ function getLiveRect(el: HTMLElement | null | undefined): DOMRect | null {
   return r;
 }
 
-function getOriginRadiusPx(el: HTMLElement | null | undefined): string {
-  if (!el || typeof window === 'undefined') return '12px';
-  const radius = window.getComputedStyle(el).borderRadius;
-  return radius && radius !== '0px' ? radius : '12px';
-}
-
 function clearMorphStyles(panel: HTMLElement, content: HTMLElement | null): void {
-  panel.style.position = '';
-  panel.style.left = '';
-  panel.style.top = '';
-  panel.style.width = '';
-  panel.style.height = '';
-  panel.style.margin = '';
-  panel.style.borderRadius = '';
-  panel.style.overflow = '';
   panel.style.transition = '';
   panel.style.transform = '';
   panel.style.opacity = '';
@@ -68,8 +75,17 @@ function clearMorphStyles(panel: HTMLElement, content: HTMLElement | null): void
     content.style.opacity = '';
     content.style.transform = '';
     content.style.transition = '';
-    content.style.minWidth = '';
   }
+}
+
+function computeFlipDelta(originRect: DOMRect, targetRect: DOMRect): { dx: number; dy: number } {
+  const dx = Math.round(
+    originRect.left + originRect.width / 2 - (targetRect.left + targetRect.width / 2),
+  );
+  const dy = Math.round(
+    originRect.top + originRect.height / 2 - (targetRect.top + targetRect.height / 2),
+  );
+  return { dx, dy };
 }
 
 export function BottomSheet({
@@ -78,6 +94,10 @@ export function BottomSheet({
   subtitle,
   onClose,
   originElement,
+  glass = false,
+  offsetEndPx = 0,
+  disableEscape = false,
+  disableFocusTrap = false,
   children,
 }: BottomSheetProps) {
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -92,8 +112,16 @@ export function BottomSheet({
   const [phase, setPhase] = useState<'enter' | 'open' | 'exit'>('enter');
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280,
+  );
+
+  const disableEscapeRef = useRef(disableEscape);
+  const disableFocusTrapRef = useRef(disableFocusTrap);
 
   onCloseRef.current = onClose;
+  disableEscapeRef.current = disableEscape;
+  disableFocusTrapRef.current = disableFocusTrap;
 
   if (open && originElement !== undefined) {
     activeOriginRef.current = originElement;
@@ -125,59 +153,46 @@ export function BottomSheet({
       const originRect = getLiveRect(sourceEl);
 
       if (originRect) {
-        // Measure natural final modal rect before overriding inline styles.
+        // Pure GPU FLIP: measure natural target once, invert via translate3d + uniform scale.
         clearMorphStyles(panel, content);
         const targetRect = panel.getBoundingClientRect();
-        const originRadius = getOriginRadiusPx(sourceEl);
-        const targetRadius = window.getComputedStyle(panel).borderRadius || '28px';
+        const { dx, dy } = computeFlipDelta(originRect, targetRect);
 
-        // Pin panel at exact source row geometry (First frame).
-        panel.style.position = 'fixed';
-        panel.style.margin = '0';
-        panel.style.left = `${originRect.left}px`;
-        panel.style.top = `${originRect.top}px`;
-        panel.style.width = `${originRect.width}px`;
-        panel.style.height = `${originRect.height}px`;
-        panel.style.borderRadius = originRadius;
-        panel.style.overflow = 'hidden';
-        panel.style.opacity = '1';
-        panel.style.transform = 'translate3d(0, 0, 0)';
+        panel.style.opacity = '0';
+        panel.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.86)`;
         panel.style.transition = 'none';
 
         if (content) {
           content.style.opacity = '0';
-          content.style.transform = 'translate3d(0, 14px, 0)';
+          content.style.transform = 'translate3d(0, 8px, 0)';
           content.style.transition = 'none';
-          content.style.minWidth = `${targetRect.width}px`;
         }
 
         backdrop.style.opacity = '0';
         backdrop.style.transition = 'none';
 
-        // Commit initial frame before starting morph.
+        // Commit initial frame before playing GPU-composited entrance.
         void panel.offsetWidth;
 
-        // Play morph straight into target modal geometry.
-        const geomTransition = `left ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, top ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, width ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, height ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, border-radius ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}`;
-        panel.style.transition = geomTransition;
-        panel.style.left = `${targetRect.left}px`;
-        panel.style.top = `${targetRect.top}px`;
-        panel.style.width = `${targetRect.width}px`;
-        panel.style.height = `${targetRect.height}px`;
-        panel.style.borderRadius = targetRadius;
+        panel.style.transition = `transform ${MORPH_OPEN_MS}ms ${MORPH_OPEN_EASING}, opacity 240ms ${ENTER_EASING}`;
+        panel.style.opacity = '1';
+        panel.style.transform = 'translate3d(0, 0, 0) scale(1)';
 
         if (content) {
-          content.style.transition = `opacity 260ms ${ENTER_EASING} 90ms, transform 340ms ${MORPH_OPEN_EASING} 70ms`;
+          content.style.transition = `opacity 240ms ${ENTER_EASING} 60ms, transform 300ms ${MORPH_OPEN_EASING} 40ms`;
           content.style.opacity = '1';
           content.style.transform = 'translate3d(0, 0, 0)';
         }
 
-        backdrop.style.transition = `opacity 300ms ${ENTER_EASING}`;
+        backdrop.style.transition = `opacity 280ms ${ENTER_EASING}, background-color 360ms ${ENTER_EASING}`;
         backdrop.style.opacity = '1';
 
         const settleTimer = window.setTimeout(() => {
           if (sheetRef.current) {
             clearMorphStyles(sheetRef.current, contentRef.current);
+          }
+          if (backdropRef.current) {
+            backdropRef.current.style.transition = '';
           }
           setPhase('open');
         }, MORPH_OPEN_MS + 20);
@@ -200,10 +215,13 @@ export function BottomSheet({
       panel.style.transition = `transform ${SHEET_OPEN_MS}ms ${ENTER_EASING}, opacity 260ms ${ENTER_EASING}`;
       panel.style.opacity = '1';
       panel.style.transform = 'translate3d(0, 0, 0) scale(1)';
-      backdrop.style.transition = `opacity 280ms ${ENTER_EASING}`;
+      backdrop.style.transition = `opacity 280ms ${ENTER_EASING}, background-color 360ms ${ENTER_EASING}`;
       backdrop.style.opacity = '1';
 
       const timer = window.setTimeout(() => {
+        if (backdropRef.current) {
+          backdropRef.current.style.transition = '';
+        }
         setPhase('open');
       }, SHEET_OPEN_MS + 10);
       return () => window.clearTimeout(timer);
@@ -222,36 +240,17 @@ export function BottomSheet({
 
     if (originRect) {
       const currentRect = panel.getBoundingClientRect();
-      const originRadius = getOriginRadiusPx(sourceEl);
-
-      // Pin panel at its live current box so return morph starts smoothly from exact spot.
-      panel.style.position = 'fixed';
-      panel.style.margin = '0';
-      panel.style.left = `${currentRect.left}px`;
-      panel.style.top = `${currentRect.top}px`;
-      panel.style.width = `${currentRect.width}px`;
-      panel.style.height = `${currentRect.height}px`;
-      panel.style.overflow = 'hidden';
-      panel.style.transform = 'translate3d(0, 0, 0)';
-      panel.style.transition = 'none';
+      const { dx, dy } = computeFlipDelta(originRect, currentRect);
 
       if (content) {
-        content.style.minWidth = `${currentRect.width}px`;
         content.style.transition = `opacity 110ms ${EXIT_EASING}, transform 140ms ${EXIT_EASING}`;
         content.style.opacity = '0';
-        content.style.transform = 'translate3d(0, 8px, 0)';
+        content.style.transform = 'translate3d(0, 6px, 0)';
       }
 
-      void panel.offsetWidth;
-
-      const geomTransition = `left ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, top ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, width ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, height ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, border-radius ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, opacity ${MORPH_CLOSE_MS}ms ${EXIT_EASING}`;
-      panel.style.transition = geomTransition;
-      panel.style.left = `${originRect.left}px`;
-      panel.style.top = `${originRect.top}px`;
-      panel.style.width = `${originRect.width}px`;
-      panel.style.height = `${originRect.height}px`;
-      panel.style.borderRadius = originRadius;
-      panel.style.opacity = '0.25';
+      panel.style.transition = `transform ${MORPH_CLOSE_MS}ms ${MORPH_CLOSE_EASING}, opacity ${MORPH_CLOSE_MS - 60}ms ${EXIT_EASING}`;
+      panel.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.84)`;
+      panel.style.opacity = '0';
 
       backdrop.style.transition = `opacity ${MORPH_CLOSE_MS - 40}ms ${EXIT_EASING}`;
       backdrop.style.opacity = '0';
@@ -296,11 +295,13 @@ export function BottomSheet({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onCloseRef.current();
+        if (!disableEscapeRef.current && !event.defaultPrevented) {
+          onCloseRef.current();
+        }
         return;
       }
 
-      if (event.key !== 'Tab' || !sheetRef.current) return;
+      if (disableFocusTrapRef.current || event.key !== 'Tab' || !sheetRef.current) return;
       const focusables = Array.from(
         sheetRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
       );
@@ -320,6 +321,7 @@ export function BottomSheet({
     };
 
     const handleViewportResize = () => {
+      setViewportWidth(window.innerWidth);
       const vv = window.visualViewport;
       if (!vv) return;
       const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
@@ -327,12 +329,14 @@ export function BottomSheet({
     };
 
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleViewportResize);
     window.visualViewport?.addEventListener('resize', handleViewportResize);
     window.visualViewport?.addEventListener('scroll', handleViewportResize);
 
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleViewportResize);
       window.visualViewport?.removeEventListener('resize', handleViewportResize);
       window.visualViewport?.removeEventListener('scroll', handleViewportResize);
     };
@@ -362,34 +366,73 @@ export function BottomSheet({
 
   if (!rendered) return null;
 
+  const reduced = prefersReducedMotion();
+  const splitTransform = computeSplitTransform(offsetEndPx, viewportWidth);
+
+  const glassBackdropStyle = glass
+    ? {
+        backgroundColor: offsetEndPx > 0 ? 'rgb(0 0 0 / 0.24)' : 'rgb(0 0 0 / 0.36)',
+        transition: reduced
+          ? 'none'
+          : `opacity 300ms ${ENTER_EASING}, background-color ${SPLIT_MOTION_MS}ms ${SPLIT_MOTION_EASING}`,
+      }
+    : undefined;
+
+  const glassSheetStyle = glass
+    ? {
+        backgroundColor: 'rgb(20 16 12 / 0.80)',
+        backgroundImage:
+          'linear-gradient(160deg, rgb(255 241 214 / 0.06), transparent 34%), radial-gradient(26rem 14rem at 0% 0%, rgb(229 162 36 / 0.14), transparent 70%)',
+        backdropFilter: 'blur(18px) saturate(150%)',
+        WebkitBackdropFilter: 'blur(18px) saturate(150%)',
+        borderColor: 'rgb(255 241 214 / 0.18)',
+        boxShadow:
+          '0 28px 80px -20px rgb(0 0 0 / 0.88), inset 0 1px 0 rgb(255 241 214 / 0.18), inset 0 0 0 1px rgb(246 196 83 / 0.06)',
+      }
+    : undefined;
+
   return createPortal(
     <div
       ref={backdropRef}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-6"
       role="dialog"
-      aria-modal="true"
+      aria-modal={disableFocusTrap ? undefined : 'true'}
       aria-label={title}
       style={{
         opacity: 0,
         willChange: 'opacity',
+        ...glassBackdropStyle,
         ...(keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : {}),
       }}
       onClick={() => onCloseRef.current()}
     >
       <div
-        ref={sheetRef}
-        className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
+        className="flex w-full max-w-lg justify-center"
         style={{
-          willChange: 'transform, opacity, width, height, left, top, border-radius',
-          ...(dragOffsetY > 0
-            ? {
-                transform: `translate3d(0, ${dragOffsetY}px, 0)`,
-                transition: 'none',
-              }
-            : {}),
+          transform: splitTransform,
+          transformOrigin: 'center center',
+          transition: reduced
+            ? 'none'
+            : `transform ${SPLIT_MOTION_MS}ms ${SPLIT_MOTION_EASING}`,
+          willChange: offsetEndPx > 0 ? 'transform' : undefined,
         }}
-        onClick={(event) => event.stopPropagation()}
       >
+        <div
+          ref={sheetRef}
+          className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-[28px] border border-line-strong bg-[#14100d] shadow-[0_-18px_64px_-12px_rgb(0_0_0/0.85),inset_0_1px_0_rgb(255_241_214/0.08)] sm:rounded-[28px]"
+          style={{
+            transformOrigin: 'center center',
+            willChange: 'transform, opacity',
+            ...glassSheetStyle,
+            ...(dragOffsetY > 0
+              ? {
+                  transform: `translate3d(0, ${dragOffsetY}px, 0)`,
+                  transition: 'none',
+                }
+              : {}),
+          }}
+          onClick={(event) => event.stopPropagation()}
+        >
         <div
           ref={contentRef}
           className="flex min-h-0 flex-1 flex-col"
@@ -430,6 +473,7 @@ export function BottomSheet({
           <div className="mx-6 h-px bg-line" />
           <div className="overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
         </div>
+      </div>
       </div>
     </div>,
     document.body,

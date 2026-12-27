@@ -85,7 +85,7 @@ export function RelocationDrawer({
                 {item.relocationReason && (
                   <p
                     dir="auto"
-                    className="ms-1 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-[13px] text-amber-100"
+                    className="ms-1 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-[13px] text-amber-100"
                   >
                     Reason: {item.relocationReason}
                   </p>

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -12,16 +13,25 @@ import {
   Check,
   ChevronDown,
   Mic,
+  Plus,
   SlidersHorizontal,
   Square,
 } from 'lucide-react';
+import { MAX_ATTACHED_CONTEXTS } from '@shared/constants';
+import type { AssistantContextItem, AssistantContextKind } from '@shared/types';
 import { bindDockRow } from '../utils/dock-magnify';
+import {
+  detectInlineMention,
+  removeInlineMention,
+  type InlineMentionMatch,
+} from '../utils/mention-trigger';
 import {
   detectSpeechLang,
   getNourQuickPrompts,
   NOUR_MODELS,
   type NourQuickPrompt,
 } from '../utils/nour-prompts';
+import { ContextPickerPopover } from './ContextPickerPopover';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -66,6 +76,8 @@ const BAR_COUNT = 5;
 const COMPACT_HEIGHT = 50;
 const MIN_TEXTAREA_HEIGHT = 58;
 const MAX_TEXTAREA_HEIGHT = 144;
+const COMPACT_TOOLBAR_THRESHOLD_PX = 316;
+const EMPTY_CONTEXT_ITEMS: readonly AssistantContextItem[] = [];
 
 export interface PromptInputProps {
   onSubmit: (value: string) => void;
@@ -79,9 +91,15 @@ export interface PromptInputProps {
   onChange?: (value: string) => void;
   disabled?: boolean;
   className?: string;
+  attachedItems?: readonly AssistantContextItem[];
+  onAttachContext?: (item: AssistantContextItem) => void;
+  onRemoveContext?: (kind: AssistantContextKind, id: string) => void;
+  onClearContexts?: () => void;
+  maxContexts?: number;
 }
 
-type OpenPopover = 'engine' | 'prompts' | null;
+type OpenPopover = 'engine' | 'prompts' | 'context' | null;
+type ContextPickerMode = 'inline' | 'button';
 
 export function PromptInput({
   onSubmit,
@@ -95,13 +113,31 @@ export function PromptInput({
   onChange,
   disabled = false,
   className = '',
+  attachedItems,
+  onAttachContext,
+  maxContexts = MAX_ATTACHED_CONTEXTS,
 }: PromptInputProps) {
   const isControlled = controlledValue !== undefined;
   const [localValue, setLocalValue] = useState(defaultValue);
   const value = isControlled ? controlledValue : localValue;
 
+  const hasContextPicker = Boolean(onAttachContext);
+  const contextPickerId = useId();
+  const resolvedAttachedItems = attachedItems ?? EMPTY_CONTEXT_ITEMS;
+  const attachedKeys = useMemo(
+    () => new Set(resolvedAttachedItems.map((item) => `${item.kind}:${item.id}`)),
+    [resolvedAttachedItems],
+  );
+  const atContextCapacity = resolvedAttachedItems.length >= maxContexts;
+
   const [expanded, setExpanded] = useState(false);
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null);
+  const [contextMode, setContextMode] = useState<ContextPickerMode>('button');
+  const [contextQuery, setContextQuery] = useState('');
+  const [contextKind, setContextKind] = useState<'all' | AssistantContextKind>('all');
+  const [contextActiveIndex, setContextActiveIndex] = useState(0);
+  const [contextItemsCount, setContextItemsCount] = useState(0);
+  const [isCompactToolbar, setIsCompactToolbar] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [audioBars, setAudioBars] = useState<number[]>(() => Array(BAR_COUNT).fill(0));
@@ -127,8 +163,12 @@ export function PromptInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const engineMenuRef = useRef<HTMLDivElement>(null);
   const promptsMenuRef = useRef<HTMLDivElement>(null);
+  const contextButtonRef = useRef<HTMLDivElement>(null);
+  const contextPopoverRef = useRef<HTMLDivElement>(null);
   const toolbarDockRef = useRef<HTMLDivElement>(null);
   const prevExpandedRef = useRef(false);
+  const inlineMatchRef = useRef<InlineMentionMatch | null>(null);
+  const contextItemsRef = useRef<readonly AssistantContextItem[]>([]);
 
   const valueRef = useRef(value);
   const isRecordingRef = useRef(false);
@@ -143,6 +183,147 @@ export function PromptInput({
 
   const hasValue = value.trim().length > 0;
   const isExpanded = expanded || hasValue || isRecording || openPopover !== null;
+  const isInlineContextOpen =
+    hasContextPicker && openPopover === 'context' && contextMode === 'inline';
+
+  const updateValue = useCallback(
+    (next: string) => {
+      if (!isControlled) setLocalValue(next);
+      onChange?.(next);
+    },
+    [isControlled, onChange],
+  );
+
+  // Collapse "+ Context" label to icon-only on very narrow mobile viewports
+  useEffect(() => {
+    if (!hasContextPicker || typeof ResizeObserver === 'undefined') return;
+    const node = containerRef.current;
+    if (!node) return;
+    const updateWidth = (width: number) => {
+      if (width > 0) {
+        setIsCompactToolbar(width < COMPACT_TOOLBAR_THRESHOLD_PX);
+      }
+    };
+    updateWidth(node.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0;
+      updateWidth(width);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasContextPicker]);
+
+  const handleContextItemsChange = useCallback(
+    (items: readonly AssistantContextItem[]) => {
+      contextItemsRef.current = items;
+      setContextItemsCount((prev) => (prev === items.length ? prev : items.length));
+    },
+    [],
+  );
+
+  const closeContextPicker = useCallback((refocusTextarea = false) => {
+    inlineMatchRef.current = null;
+    setOpenPopover((prev) => (prev === 'context' ? null : prev));
+    setContextQuery('');
+    setContextKind('all');
+    setContextActiveIndex(0);
+    if (refocusTextarea) {
+      window.requestAnimationFrame(() => {
+        textareaRef.current?.focus();
+      });
+    }
+  }, []);
+
+  const syncInlineMention = useCallback(
+    (text: string, cursorPos: number | null) => {
+      if (!hasContextPicker || disabled || isRecordingRef.current) return;
+      if (
+        openPopover === 'engine' ||
+        openPopover === 'prompts' ||
+        (openPopover === 'context' && contextMode === 'button')
+      ) {
+        return;
+      }
+      const pos = cursorPos ?? text.length;
+      const match = detectInlineMention(text, pos);
+      if (match) {
+        const prevQuery = inlineMatchRef.current?.query;
+        inlineMatchRef.current = match;
+        setContextMode('inline');
+        setContextQuery(match.query);
+        if (prevQuery !== match.query) {
+          setContextActiveIndex(0);
+        }
+        if (openPopover !== 'context') {
+          setContextKind('all');
+          setOpenPopover('context');
+          setExpanded(true);
+        }
+      } else if (openPopover === 'context' && contextMode === 'inline') {
+        inlineMatchRef.current = null;
+        setOpenPopover(null);
+        setContextQuery('');
+        setContextActiveIndex(0);
+      }
+    },
+    [hasContextPicker, disabled, openPopover, contextMode],
+  );
+
+  const handleToggleContextButton = useCallback(() => {
+    if (!hasContextPicker) return;
+    if (openPopover === 'context' && contextMode === 'button') {
+      closeContextPicker(false);
+      return;
+    }
+    inlineMatchRef.current = null;
+    setContextMode('button');
+    setContextQuery('');
+    setContextKind('all');
+    setContextActiveIndex(0);
+    setOpenPopover('context');
+    setExpanded(true);
+  }, [hasContextPicker, openPopover, contextMode, closeContextPicker]);
+
+  const handleSelectContextItem = useCallback(
+    (item: AssistantContextItem) => {
+      if (!onAttachContext) return;
+      const key = `${item.kind}:${item.id}`;
+      const isAttached = attachedKeys.has(key);
+      if (atContextCapacity && !isAttached) return;
+
+      onAttachContext(item);
+
+      if (contextMode === 'inline' && inlineMatchRef.current) {
+        const match = inlineMatchRef.current;
+        const { nextText, nextCursorPos } = removeInlineMention(
+          valueRef.current,
+          match,
+        );
+        inlineMatchRef.current = null;
+        updateValue(nextText);
+        setOpenPopover(null);
+        setContextQuery('');
+        setContextActiveIndex(0);
+        window.requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (!el) return;
+          el.focus();
+          el.setSelectionRange(nextCursorPos, nextCursorPos);
+        });
+        return;
+      }
+
+      closeContextPicker(true);
+    },
+    [
+      onAttachContext,
+      attachedKeys,
+      atContextCapacity,
+      contextMode,
+      updateValue,
+      closeContextPicker,
+    ],
+  );
 
   // Subtle macOS Dock magnification across composer toolbar pills when no popover is open
   useEffect(() => {
@@ -153,14 +334,6 @@ export function PromptInput({
       maxLiftPx: 2,
     });
   }, [isExpanded, openPopover]);
-
-  const updateValue = useCallback(
-    (next: string) => {
-      if (!isControlled) setLocalValue(next);
-      onChange?.(next);
-    },
-    [isControlled, onChange],
-  );
 
   const focusTextareaEnd = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -361,6 +534,22 @@ export function PromptInput({
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
+      if (openPopover === 'context') {
+        const clickedPopover =
+          contextPopoverRef.current && target && contextPopoverRef.current.contains(target);
+        const clickedButton =
+          contextButtonRef.current && target && contextButtonRef.current.contains(target);
+        const clickedTextarea =
+          contextMode === 'inline' &&
+          textareaRef.current &&
+          target &&
+          textareaRef.current.contains(target);
+        if (clickedPopover || clickedButton || clickedTextarea) {
+          return;
+        }
+        closeContextPicker(false);
+        return;
+      }
       if (openPopover !== null) {
         const activeMenuEl =
           openPopover === 'engine' ? engineMenuRef.current : promptsMenuRef.current;
@@ -382,7 +571,11 @@ export function PromptInput({
       if (event.key === 'Escape' && openPopover !== null) {
         event.stopPropagation();
         event.preventDefault();
-        setOpenPopover(null);
+        if (openPopover === 'context') {
+          closeContextPicker(contextMode === 'button');
+        } else {
+          setOpenPopover(null);
+        }
       }
     };
 
@@ -392,7 +585,7 @@ export function PromptInput({
       document.removeEventListener('pointerdown', handlePointerDown, { capture: true });
       document.removeEventListener('keydown', handleKeyDown, { capture: true });
     };
-  }, [isExpanded, openPopover, hasValue]);
+  }, [isExpanded, openPopover, hasValue, contextMode, closeContextPicker]);
 
   const handleSubmit = useCallback(() => {
     const trimmed = value.trim();
@@ -400,11 +593,54 @@ export function PromptInput({
     if (isRecordingRef.current) stopRecording();
     onSubmit(trimmed);
     updateValue('');
+    inlineMatchRef.current = null;
     setOpenPopover(null);
+    setContextQuery('');
+    setContextActiveIndex(0);
     setVoiceError(null);
   }, [value, disabled, isStreaming, stopRecording, onSubmit, updateValue]);
 
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isInlineContextOpen) {
+      const items = contextItemsRef.current;
+      const safeIndex =
+        items.length === 0 ? -1 : Math.max(0, Math.min(contextActiveIndex, items.length - 1));
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (items.length === 0) return;
+        setContextActiveIndex(safeIndex < items.length - 1 ? safeIndex + 1 : 0);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (items.length === 0) return;
+        setContextActiveIndex(safeIndex > 0 ? safeIndex - 1 : items.length - 1);
+        return;
+      }
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        const selected = safeIndex >= 0 ? items[safeIndex] : undefined;
+        if (selected) {
+          handleSelectContextItem(selected);
+        }
+        return;
+      }
+      if (event.key === 'Tab') {
+        const selected = safeIndex >= 0 ? items[safeIndex] : undefined;
+        if (selected) {
+          event.preventDefault();
+          handleSelectContextItem(selected);
+          return;
+        }
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeContextPicker(false);
+        return;
+      }
+    }
+
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       handleSubmit();
@@ -523,6 +759,27 @@ export function PromptInput({
 
   return (
     <div ref={containerRef} className={`relative w-full ${className}`}>
+      {hasContextPicker && (
+        <div ref={contextPopoverRef}>
+          <ContextPickerPopover
+            id={contextPickerId}
+            open={openPopover === 'context'}
+            mode={contextMode}
+            query={contextQuery}
+            onQueryChange={setContextQuery}
+            activeKind={contextKind}
+            onKindChange={setContextKind}
+            attachedKeys={attachedKeys}
+            atCapacity={atContextCapacity}
+            onSelect={handleSelectContextItem}
+            onClose={() => closeContextPicker(contextMode === 'button')}
+            activeIndex={contextActiveIndex}
+            onActiveIndexChange={setContextActiveIndex}
+            onItemsChange={handleContextItemsChange}
+          />
+        </div>
+      )}
+
       <AnimatePresence>
         {voiceError && (
           <m.div
@@ -554,9 +811,12 @@ export function PromptInput({
         } ${disabled ? 'opacity-60' : ''}`}
         style={{
           borderRadius: isExpanded ? '20px' : '25px',
-          boxShadow: isExpanded
-            ? '0 0 0 3px rgb(246 196 83 / 0.14), 0 12px 28px -16px rgb(0 0 0 / 0.8)'
-            : 'none',
+          boxShadow:
+            openPopover === 'context'
+              ? '0 0 0 3px rgb(246 196 83 / 0.24), 0 14px 32px -14px rgb(229 162 36 / 0.45)'
+              : isExpanded
+                ? '0 0 0 3px rgb(246 196 83 / 0.14), 0 12px 28px -16px rgb(0 0 0 / 0.8)'
+                : 'none',
           transition: `border-color 180ms ease, background-color 180ms ease, border-radius 260ms ${STRUCTURAL_EASE}, box-shadow 220ms ease`,
         }}
       >
@@ -568,6 +828,22 @@ export function PromptInput({
           disabled={disabled || isRecording}
           placeholder={isRecording ? 'Listening…' : placeholder}
           aria-label="Message Nour"
+          role={isInlineContextOpen ? 'combobox' : undefined}
+          aria-autocomplete={isInlineContextOpen ? 'list' : undefined}
+          aria-expanded={isInlineContextOpen ? true : undefined}
+          aria-controls={
+            isInlineContextOpen && contextItemsCount > 0
+              ? `${contextPickerId}-listbox`
+              : undefined
+          }
+          aria-activedescendant={
+            isInlineContextOpen && contextItemsCount > 0
+              ? `${contextPickerId}-option-${Math.max(
+                  0,
+                  Math.min(contextActiveIndex, contextItemsCount - 1),
+                )}`
+              : undefined
+          }
           onFocus={() => {
             if (!expanded) {
               setIsTypingResize(false);
@@ -575,16 +851,32 @@ export function PromptInput({
             }
             if (voiceError) setVoiceError(null);
           }}
-          onClick={() => {
+          onClick={(e) => {
             if (!expanded) {
               setIsTypingResize(false);
               setExpanded(true);
             }
+            syncInlineMention(e.currentTarget.value, e.currentTarget.selectionStart);
           }}
           onChange={(e) => {
             if (voiceError) setVoiceError(null);
             if (isExpanded) setIsTypingResize(true);
-            updateValue(e.target.value);
+            const nextValue = e.target.value;
+            const cursorPos = e.target.selectionStart;
+            updateValue(nextValue);
+            syncInlineMention(nextValue, cursorPos);
+          }}
+          onKeyUp={(e) => {
+            if (
+              e.key === 'Escape' ||
+              e.key === 'ArrowUp' ||
+              e.key === 'ArrowDown' ||
+              e.key === 'Enter' ||
+              e.key === 'Tab'
+            ) {
+              return;
+            }
+            syncInlineMention(e.currentTarget.value, e.currentTarget.selectionStart);
           }}
           onKeyDown={handleTextareaKeyDown}
           className="prompt-input w-full bg-transparent text-[14px] text-ink"
@@ -820,6 +1112,47 @@ export function PromptInput({
                     )}
                   </AnimatePresence>
                 </div>
+
+                {/* + Context picker dock button */}
+                {hasContextPicker && (
+                  <div ref={contextButtonRef} className="relative">
+                    <button
+                      type="button"
+                      data-dock-item
+                      disabled={disabled}
+                      tabIndex={isExpanded ? 0 : -1}
+                      aria-haspopup="dialog"
+                      aria-expanded={openPopover === 'context' && contextMode === 'button'}
+                      aria-label="Attach context"
+                      title={
+                        resolvedAttachedItems.length > 0
+                          ? `Attach context (${resolvedAttachedItems.length}/${maxContexts})`
+                          : 'Attach context'
+                      }
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={handleToggleContextButton}
+                      className={`press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                        openPopover === 'context'
+                          ? 'border-brand-glow/50 bg-brand-soft text-brand-text'
+                          : 'border-line bg-surface/85 text-ink-soft hover:border-brand-glow/45 hover:text-ink'
+                      }`}
+                      style={
+                        isCompactToolbar
+                          ? {
+                              width: '36px',
+                              paddingInline: 0,
+                              justifyContent: 'center',
+                              willChange: 'transform',
+                              transformOrigin: 'center bottom',
+                            }
+                          : { willChange: 'transform', transformOrigin: 'center bottom' }
+                      }
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      {!isCompactToolbar && <span>Context</span>}
+                    </button>
+                  </div>
+                )}
 
                 {/* Quick Prompts popover */}
                 <div ref={promptsMenuRef} className="relative">

@@ -3,6 +3,13 @@ import type {
   AccentTokenSchema,
   AssistantChatInputSchema,
   AssistantCitationSchema,
+  AssistantContextItemMetaSchema,
+  AssistantContextItemSchema,
+  AssistantContextKindSchema,
+  AssistantContextMatchFieldSchema,
+  AssistantContextSearchHitSchema,
+  AssistantContextSearchQuerySchema,
+  AssistantContextSearchResponseSchema,
   AssistantProposalOperationSchema,
   AssistantProposalStatusSchema,
   AssistantProposalViewSchema,
@@ -274,6 +281,13 @@ export type MemberDisambiguationCandidate = z.infer<typeof MemberDisambiguationC
 export type MemberDisambiguationGroup = z.infer<typeof MemberDisambiguationGroupSchema>;
 export type MemberDisambiguationArtifact = z.infer<typeof MemberDisambiguationArtifactSchema>;
 export type AssistantUiContext = z.infer<typeof AssistantUiContextSchema>;
+export type AssistantContextKind = z.infer<typeof AssistantContextKindSchema>;
+export type AssistantContextMatchField = z.infer<typeof AssistantContextMatchFieldSchema>;
+export type AssistantContextItemMeta = z.infer<typeof AssistantContextItemMetaSchema>;
+export type AssistantContextItem = z.infer<typeof AssistantContextItemSchema>;
+export type AssistantContextSearchHit = z.infer<typeof AssistantContextSearchHitSchema>;
+export type AssistantContextSearchQuery = z.infer<typeof AssistantContextSearchQuerySchema>;
+export type AssistantContextSearchResponse = z.infer<typeof AssistantContextSearchResponseSchema>;
 export type GetLeaderboardToolInput = z.infer<typeof GetLeaderboardToolInputSchema>;
 export type GetPendingQueueToolInput = z.infer<typeof GetPendingQueueToolInputSchema>;
 export type AssistantChatInput = z.infer<typeof AssistantChatInputSchema>;

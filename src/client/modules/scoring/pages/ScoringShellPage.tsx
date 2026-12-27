@@ -31,9 +31,6 @@ const LazyScoreHistoryView = lazy(() =>
 const LazyQuickDisciplineDrawer = lazy(() =>
   import('../components/QuickDisciplineDrawer').then((m) => ({ default: m.QuickDisciplineDrawer })),
 );
-const LazyNourFab = lazy(() =>
-  import('../../assistant').then((m) => ({ default: m.NourFab })),
-);
 
 type ScoringTabId = 'scorecard' | 'history' | 'submit' | 'queue' | 'registry';
 
@@ -213,9 +210,6 @@ export function ScoringShellPage() {
           />
         </Suspense>
       )}
-      <Suspense fallback={null}>
-        <LazyNourFab />
-      </Suspense>
         </div>
       </MotionConfig>
     </LazyMotion>
