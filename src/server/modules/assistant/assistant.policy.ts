@@ -1,4 +1,3 @@
-import { isScoreAuthoritySeat } from '@shared/constants';
 import type { SeatSessionUser } from '@shared/types';
 import type { AssistantProposalRow } from './assistant.table';
 
@@ -27,7 +26,7 @@ export function canUseAssistant(user: SeatSessionUser | null): boolean {
 export function canPrepareScoreChange(user: SeatSessionUser | null): boolean {
   if (!user) return false;
   return (
-    isScoreAuthoritySeat(user) &&
+    user.tier === 'super_admin' ||
     Boolean(user.capabilities.canApproveScores || user.capabilities.canLogPrivateScores)
   );
 }
@@ -38,10 +37,7 @@ export function canPrepareMemberIngestion(user: SeatSessionUser | null): boolean
 
 export function canVerifyScoreIntegrity(user: SeatSessionUser | null): boolean {
   if (!user) return false;
-  return (
-    isScoreAuthoritySeat(user) &&
-    Boolean(user.capabilities.canApproveScores || user.capabilities.canLogPrivateScores)
-  );
+  return user.tier === 'super_admin' || Boolean(user.capabilities.canApproveScores);
 }
 
 export function canSearchMembersTool(user: SeatSessionUser | null): boolean {
@@ -82,9 +78,9 @@ export function canConfirmProposal(
   if (proposal.operation === 'INGEST_MEMBERS') {
     return canPrepareMemberIngestion(user);
   }
-  if (!isScoreAuthoritySeat(user)) return false;
+  if (user.tier === 'super_admin') return true;
   if (proposal.operation === 'DIRECT_ENTRY') {
-    return user.capabilities.canLogPrivateScores;
+    return Boolean(user.capabilities.canLogPrivateScores);
   }
-  return user.capabilities.canApproveScores;
+  return Boolean(user.capabilities.canApproveScores);
 }

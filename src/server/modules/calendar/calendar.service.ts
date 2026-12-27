@@ -266,19 +266,25 @@ export class CalendarService {
   }
 
   async listRelocations(viewer: SeatSessionUser | null): Promise<ManagedSlotView[]> {
-    this.assertAuthenticatedSeat(viewer, 'view the relocation queue');
+    const validViewer = this.assertAuthenticatedSeat(viewer, 'view the relocation queue');
+    if (!this.policy.canViewManagedFields(validViewer)) {
+      throw new ForbiddenError('Managed calendar access required to view the relocation queue');
+    }
     const rows = await this.repo.listRelocationQueue(100);
-    return rows.map((row) => projectManagedSlot(row, viewer));
+    return rows.map((row) => projectManagedSlot(row, validViewer));
   }
 
   async listSlotHistory(id: string, viewer: SeatSessionUser | null): Promise<SlotAuditLogEntry[]> {
-    this.assertAuthenticatedSeat(viewer, 'view slot audit history');
+    const validViewer = this.assertAuthenticatedSeat(viewer, 'view slot audit history');
+    if (!this.policy.canViewManagedFields(validViewer)) {
+      throw new ForbiddenError('Managed calendar access required to view slot audit history');
+    }
     const existing = await this.repo.findById(id);
     if (!existing) {
       throw new NotFoundError('Content slot not found');
     }
     const logs = await this.repo.listAuditLogs(id);
-    return logs.map((row) => projectAuditEntry(row, viewer));
+    return logs.map((row) => projectAuditEntry(row, validViewer));
   }
 
   async bookSlot(

@@ -1,3 +1,4 @@
+import { hasAdminAccess, isOfficialSeatTier } from '@shared/domain/authority';
 import type { LcConfigPublic, SeatSessionUser } from '@shared/types';
 import { addDaysIsoDate } from '@shared/utils';
 import type { PostSlotRow } from './calendar.table';
@@ -24,7 +25,14 @@ export interface CalendarPolicy {
 
 export const defaultCalendarPolicy: CalendarPolicy = {
   canViewManagedFields(user) {
-    return user !== null && (user.tier as string) !== 'member';
+    return Boolean(
+      user &&
+        (isOfficialSeatTier(user.tier) ||
+          user.tier === 'super_admin' ||
+          user.capabilities.canBookSlots ||
+          user.capabilities.canMutateAnySlot ||
+          hasAdminAccess(user.capabilities)),
+    );
   },
 
   canBookSlots(user) {

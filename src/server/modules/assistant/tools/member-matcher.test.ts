@@ -22,13 +22,13 @@ const mk = (
 
 const DIRECTORY: ScoringMemberView[] = [
   mk('NVMSA-2627-028', 'Nourhan Mansour Hamed', 'SCOME'),
-  mk('NVMSA-2627-086', 'نور علي منصور سيد', 'RSDD'),
-  mk('NVMSA-2627-051', 'salma mohamed ahmed', 'RSDD'),
-  mk('NVMSA-2627-063', 'Basmala Tarek Adel', 'RSDD'),
+  mk('NVMSA-2627-086', 'نور علي منصور سيد', 'RSD'),
+  mk('NVMSA-2627-051', 'salma mohamed ahmed', 'RSD'),
+  mk('NVMSA-2627-063', 'Basmala Tarek Adel', 'RSD'),
   mk('NVMSA-2627-042', 'عمرو سامح فاروق', 'SCORP'),
   mk('NVMSA-2627-027', 'Mohamed hamdy mohamed', 'SCOPH'),
-  mk('NVMSA-2627-040', 'عبدالرحمن سعد محمد', 'CBSDD'),
-  mk('NVMSA-2627-069', 'Mostafa Elsayed Khedr', 'RSDD'),
+  mk('NVMSA-2627-040', 'عبدالرحمن سعد محمد', 'CBSD'),
+  mk('NVMSA-2627-069', 'Mostafa Elsayed Khedr', 'RSD'),
   mk('NVMSA-2627-047', 'نرمين السيد ابراهيم السيد ندا', 'SCOME'),
   mk('NVMSA-2627-048', 'هناء عمرو خلاف', 'SCORP'),
   mk('NVMSA-2627-065', 'Habiba Ahmed Mohammed', 'SCOME'),
@@ -79,10 +79,11 @@ describe('matchMembersInDirectory (bilingual Arabic <-> Latin/Franco-Arabic)', (
       ...DIRECTORY,
       mk('NVMSA-2627-036', 'بسمله حسين ابراهيم حسين العطار', 'SCOPH'),
       mk('NVMSA-2627-002', 'Hana Mahmoud Hussien', 'SCORP'),
-      mk('NVMSA-2627-064', 'Eizz eldeen hani hamada', 'RSDD'),
+      mk('NVMSA-2627-064', 'Eizz eldeen hani hamada', 'RSD'),
     ];
 
     expect(matchMembersInDirectory(dirWithHani, 'Nour Ali RSD').status).toBe('matched');
+    expect(matchMembersInDirectory(dirWithHani, 'Nour Ali RSDD').status).toBe('matched');
     expect(matchMembersInDirectory(dirWithHani, 'Basmala Husein SCOPH').status).toBe('matched');
     expect(matchMembersInDirectory(dirWithHani, 'Abdelrahman sa3d CBSD').status).toBe('matched');
     expect(matchMembersInDirectory(dirWithHani, 'Habiba Ahmed SCOME').status).toBe('matched');

@@ -1,4 +1,4 @@
-import { isScoreAuthoritySeat, TIER_LABELS } from '@shared/constants';
+import { TIER_LABELS } from '@shared/constants';
 import { wrapUntrustedData } from '@shared/domain/assistant';
 import type { SeatSessionUser } from '@shared/types';
 import {
@@ -28,7 +28,7 @@ function formatCairoNow(now: Date): string {
 function deriveActorScopes(actor: SeatSessionUser) {
   const hasScoreAuthority = canPrepareScoreChange(actor);
   const canViewPrivatePillars =
-    isScoreAuthoritySeat(actor) && Boolean(actor.capabilities.canLogPrivateScores);
+    actor.tier === 'super_admin' || Boolean(actor.capabilities.canLogPrivateScores);
   const readScope = canVerifyScoreIntegrity(actor)
     ? 'FULL_ROSTER'
     : canSearchMembersTool(actor)

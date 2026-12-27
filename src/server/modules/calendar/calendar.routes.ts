@@ -15,7 +15,10 @@ import {
 import { getCurrentCairoMonth } from '@shared/utils';
 import type { AppEnv } from '../../core/config/env';
 import { createDb } from '../../core/db/client';
-import { requireCapability, requireSeat } from '../../core/middleware/require-role';
+import {
+  requireAuthenticated,
+  requireCapability,
+} from '../../core/middleware/require-role';
 import { defaultCalendarPolicy } from './calendar.policy';
 import { D1SlotRepository } from './calendar.repository';
 import { CalendarService, type MutationContext } from './calendar.service';
@@ -106,19 +109,23 @@ export const calendarRoutes = new Hono<AppEnv>()
 
     return res;
   })
-  .get('/relocations', requireSeat(), async (c) => {
+  .get('/relocations', requireAuthenticated(), async (c) => {
     const service = createCalendarService(c.env.DB);
     const items = await service.listRelocations(c.get('user'));
     c.header('Cache-Control', 'private, no-store');
     return c.json({ items });
   })
-  .get('/slots/:id/history', requireSeat(), async (c) => {
+  .get('/slots/:id/history', requireAuthenticated(), async (c) => {
     const id = c.req.param('id');
     const service = createCalendarService(c.env.DB);
     const history = await service.listSlotHistory(id, c.get('user'));
     return c.json({ history });
   })
-  .post('/slots', requireSeat(), zValidator('json', BookSlotInputSchema), async (c) => {
+  .post(
+    '/slots',
+    requireCapability('canBookSlots'),
+    zValidator('json', BookSlotInputSchema),
+    async (c) => {
     const input = c.req.valid('json');
     const service = createCalendarService(c.env.DB);
     const result = await service.bookSlot(
@@ -137,7 +144,11 @@ export const calendarRoutes = new Hono<AppEnv>()
     invalidateMonthEdgeCache(c, result.affectedMonths);
     return c.json(result, 201);
   })
-  .patch('/slots/:id', requireSeat(), zValidator('json', UpdateSlotInputSchema), async (c) => {
+  .patch(
+    '/slots/:id',
+    requireAuthenticated(),
+    zValidator('json', UpdateSlotInputSchema),
+    async (c) => {
     const id = c.req.param('id');
     const input = c.req.valid('json');
     const service = createCalendarService(c.env.DB);
@@ -160,7 +171,7 @@ export const calendarRoutes = new Hono<AppEnv>()
   })
   .post(
     '/slots/:id/queue-relocation',
-    requireSeat(),
+    requireAuthenticated(),
     zValidator('json', QueueRelocationInputSchema),
     async (c) => {
       const id = c.req.param('id');
@@ -186,7 +197,7 @@ export const calendarRoutes = new Hono<AppEnv>()
   )
   .post(
     '/slots/:id/relocate',
-    requireSeat(),
+    requireAuthenticated(),
     zValidator('json', RelocateSlotInputSchema),
     async (c) => {
       const id = c.req.param('id');
@@ -236,7 +247,7 @@ export const calendarRoutes = new Hono<AppEnv>()
   )
   .delete(
     '/slots/:id',
-    requireSeat(),
+    requireAuthenticated(),
     zValidator('json', CancelSlotInputSchema),
     async (c) => {
       const id = c.req.param('id');

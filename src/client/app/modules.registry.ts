@@ -1,6 +1,6 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { Award, CalendarDays, ShieldCheck, Trophy, type LucideIcon } from 'lucide-react';
-import type { SeatCapabilities } from '@shared/constants';
+import { ADMIN_DASHBOARD_CAPABILITIES, type SeatCapabilities } from '@shared/constants';
 import type { SeatSessionUser } from '@shared/types';
 
 export interface OsModuleDefinition {
@@ -69,7 +69,7 @@ export const OS_MODULES: readonly OsModuleDefinition[] = [
     route: '/admin',
     icon: ShieldCheck,
     description: 'Manage LC permissions, seats, and organization units.',
-    requiredAnyCapabilities: ['canManageConfig', 'canManageSeats', 'canManageOrgUnits'],
+    requiredAnyCapabilities: ADMIN_DASHBOARD_CAPABILITIES,
     component: LazyAdminPage,
   },
 ];

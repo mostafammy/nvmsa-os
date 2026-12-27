@@ -1,4 +1,4 @@
-import { isScoreAuthoritySeat, type ScoringPillar } from '@shared/constants';
+import type { ScoringPillar } from '@shared/constants';
 import type { LcConfigPublic, SeatSessionUser } from '@shared/types';
 
 export interface ScoringPolicy {
@@ -37,11 +37,17 @@ export const defaultScoringPolicy: ScoringPolicy = {
   },
 
   canApproveScores(user) {
-    return isScoreAuthoritySeat(user) && Boolean(user?.capabilities.canApproveScores);
+    return (
+      user !== null &&
+      (user.tier === 'super_admin' || Boolean(user.capabilities.canApproveScores))
+    );
   },
 
   canLogPrivateScores(user) {
-    return isScoreAuthoritySeat(user) && Boolean(user?.capabilities.canLogPrivateScores);
+    return (
+      user !== null &&
+      (user.tier === 'super_admin' || Boolean(user.capabilities.canLogPrivateScores))
+    );
   },
 
   canManageRegistry(user) {

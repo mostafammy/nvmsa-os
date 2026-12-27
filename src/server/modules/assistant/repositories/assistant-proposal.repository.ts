@@ -42,6 +42,7 @@ export interface IAssistantProposalRepository {
   deleteThreadForUser(id: string, userId: string): Promise<boolean>;
   appendMessages(rows: readonly AssistantMessageRow[]): Promise<void>;
   listMessagesForThread(threadId: string, limit?: number): Promise<AssistantMessageRow[]>;
+  listRecentMessagesForThread(threadId: string, limit?: number): Promise<AssistantMessageRow[]>;
 }
 
 export class D1AssistantProposalRepository implements IAssistantProposalRepository {
@@ -180,6 +181,16 @@ export class D1AssistantProposalRepository implements IAssistantProposalReposito
       .orderBy(asc(assistantMessages.createdAt))
       .limit(limit);
   }
+
+  async listRecentMessagesForThread(threadId: string, limit = 12): Promise<AssistantMessageRow[]> {
+    const rows = await this.db
+      .select()
+      .from(assistantMessages)
+      .where(eq(assistantMessages.threadId, threadId))
+      .orderBy(desc(assistantMessages.createdAt))
+      .limit(limit);
+    return rows.reverse();
+  }
 }
 
 export class InMemoryAssistantProposalRepository implements IAssistantProposalRepository {
@@ -285,6 +296,15 @@ export class InMemoryAssistantProposalRepository implements IAssistantProposalRe
       .filter((m) => m.threadId === threadId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .slice(0, limit)
+      .map((m) => ({ ...m }));
+  }
+
+  async listRecentMessagesForThread(threadId: string, limit = 12): Promise<AssistantMessageRow[]> {
+    return this.messages
+      .filter((m) => m.threadId === threadId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit)
+      .reverse()
       .map((m) => ({ ...m }));
   }
 }

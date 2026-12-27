@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ACCENT_PALETTE,
   ACCENT_TOKENS,
@@ -13,11 +13,13 @@ import { ActiveToggle } from './ActiveToggle';
 export function OrgUnitRowCard({
   unit,
   requiresReason,
+  sharedReason = '',
   isBusy,
   onSave,
 }: {
   unit: OrgUnit;
   requiresReason: boolean;
+  sharedReason?: string;
   isBusy: boolean;
   onSave: (
     id: string,
@@ -34,18 +36,27 @@ export function OrgUnitRowCard({
   const [accentToken, setAccentToken] = useState<AccentToken>(unit.accentToken);
   const [isActive, setIsActive] = useState(unit.isActive);
   const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    setName(unit.name);
+    setAccentToken(unit.accentToken);
+    setIsActive(unit.isActive);
+  }, [unit]);
+
   const palette = resolveAccentPalette(accentToken);
   const dirty =
     name.trim() !== unit.name || accentToken !== unit.accentToken || isActive !== unit.isActive;
+  const effectiveReason = reason.trim() || sharedReason.trim();
+  const missingReason = requiresReason && effectiveReason.length < 3;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!dirty) return;
+    if (!dirty || missingReason) return;
     await onSave(unit.id, {
       ...(name.trim() !== unit.name ? { name: name.trim() } : {}),
       ...(accentToken !== unit.accentToken ? { accentToken } : {}),
       ...(isActive !== unit.isActive ? { isActive } : {}),
-      ...(reason.trim() ? { reason: reason.trim() } : {}),
+      ...(effectiveReason ? { reason: effectiveReason } : {}),
     });
     setReason('');
   };
@@ -94,11 +105,11 @@ export function OrgUnitRowCard({
             </option>
           ))}
         </select>
-        <Button type="submit" size="sm" disabled={!dirty || isBusy}>
+        <Button type="submit" size="sm" disabled={!dirty || isBusy || missingReason}>
           Save
         </Button>
       </div>
-      {requiresReason && dirty && (
+      {requiresReason && dirty && sharedReason.trim().length < 3 && (
         <div className="ps-1">
           <input
             type="text"

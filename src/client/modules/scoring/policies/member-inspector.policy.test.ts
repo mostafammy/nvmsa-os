@@ -39,6 +39,7 @@ describe('resolveMemberInspectorPolicy', () => {
       const policy = resolveMemberInspectorPolicy(anon, 'NVMSA-2627-001');
       expect(policy).toEqual({
         canViewFull: false,
+        canViewPrivatePillars: false,
         canLogDirectScore: false,
         canReverseLedger: false,
         canEditProfile: false,
@@ -56,6 +57,7 @@ describe('resolveMemberInspectorPolicy', () => {
 
     expect(policy).toEqual({
       canViewFull: false,
+      canViewPrivatePillars: false,
       canLogDirectScore: false,
       canReverseLedger: false,
       canEditProfile: false,
@@ -72,6 +74,7 @@ describe('resolveMemberInspectorPolicy', () => {
 
     expect(policy).toEqual({
       canViewFull: true,
+      canViewPrivatePillars: true,
       canLogDirectScore: false,
       canReverseLedger: false,
       canEditProfile: false,
@@ -84,7 +87,7 @@ describe('resolveMemberInspectorPolicy', () => {
 
   it('grants full access without super-admin reason for SecGen', () => {
     const secGen = makeUser({
-      tier: 'eb',
+      tier: 'eb_secgen',
       seatCode: 'SecGen',
       seatTitle: 'Secretary General',
       memberId: 'NVMSA-2627-010',
@@ -98,6 +101,7 @@ describe('resolveMemberInspectorPolicy', () => {
 
     expect(policy).toEqual({
       canViewFull: true,
+      canViewPrivatePillars: true,
       canLogDirectScore: true,
       canReverseLedger: true,
       canEditProfile: true,
@@ -119,6 +123,7 @@ describe('resolveMemberInspectorPolicy', () => {
 
     expect(policy).toEqual({
       canViewFull: true,
+      canViewPrivatePillars: true,
       canLogDirectScore: true,
       canReverseLedger: true,
       canEditProfile: true,
@@ -142,6 +147,7 @@ describe('resolveMemberInspectorPolicy', () => {
 
     expect(policy).toEqual({
       canViewFull: false,
+      canViewPrivatePillars: false,
       canLogDirectScore: false,
       canReverseLedger: false,
       canEditProfile: true,
@@ -152,23 +158,24 @@ describe('resolveMemberInspectorPolicy', () => {
     });
   });
 
-  it('blocks score authority powers for eb_president even if capability flags are misconfigured true', () => {
-    const president = makeUser({
+  it('uses pure capabilities (no seat-code gating) and gates private pillars on canLogPrivateScores', () => {
+    const delegated = makeUser({
       tier: 'eb_president',
       seatCode: 'Pres',
       memberId: 'NVMSA-2627-002',
       capabilities: {
         canApproveScores: true,
-        canLogPrivateScores: true,
+        canLogPrivateScores: false,
         canManageScoringRegistry: true,
       },
     });
-    const policy = resolveMemberInspectorPolicy(president, 'NVMSA-2627-001');
+    const policy = resolveMemberInspectorPolicy(delegated, 'NVMSA-2627-001');
 
-    expect(policy.canViewFull).toBe(false);
+    expect(policy.canViewFull).toBe(true);
+    expect(policy.canViewPrivatePillars).toBe(false);
     expect(policy.canLogDirectScore).toBe(false);
-    expect(policy.canReverseLedger).toBe(false);
-    expect(policy.canViewAudit).toBe(false);
+    expect(policy.canReverseLedger).toBe(true);
+    expect(policy.canViewAudit).toBe(true);
     expect(policy.canEditProfile).toBe(true);
     expect(policy.availableTabs).toEqual(['overview', 'edit']);
   });
@@ -184,7 +191,7 @@ describe('resolveEffectiveInspectorTab', () => {
 
   it('returns requested tab when authorized', () => {
     const secGen = makeUser({
-      tier: 'eb',
+      tier: 'eb_secgen',
       seatCode: 'SecGen',
       capabilities: {
         canApproveScores: true,

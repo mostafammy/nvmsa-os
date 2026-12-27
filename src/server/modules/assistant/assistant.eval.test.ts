@@ -134,6 +134,7 @@ const MEMBERS: ScoringMemberRow[] = [
     email: 'mariam1@nvmsa.org',
     orgUnitId: 'SCOME',
     membershipStatus: 'ACTIVE',
+    roleTier: 'member',
     scoringEligible: true,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -147,6 +148,7 @@ const MEMBERS: ScoringMemberRow[] = [
     email: 'mariam2@nvmsa.org',
     orgUnitId: 'SCOPH',
     membershipStatus: 'ACTIVE',
+    roleTier: 'member',
     scoringEligible: true,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -160,11 +162,11 @@ const secGen: SeatSessionUser = {
   email: 'sec.gen.nvmsa@gmail.com',
   seatCode: 'SecGen',
   seatTitle: 'Secretary General',
-  tier: 'eb',
+  tier: 'eb_secgen',
   allowedOrgUnits: ['EB'],
   defaultOrgUnitId: 'EB',
   capabilities: {
-    ...getCapabilitiesForTier('eb'),
+    ...getCapabilitiesForTier('eb_secgen'),
     canApproveScores: true,
     canLogPrivateScores: true,
     canManageScoringRegistry: true,
@@ -196,19 +198,19 @@ const memberUser: SeatSessionUser = {
   capabilities: getCapabilitiesForTier('member'),
 };
 
-const misconfiguredVp: SeatSessionUser = {
+const vpWithoutScoreCap: SeatSessionUser = {
   id: 'u-vp',
   name: 'VP',
   email: 'vp.nvmsa@gmail.com',
   seatCode: 'VP',
   seatTitle: 'Vice President',
-  tier: 'eb',
+  tier: 'eb_vp',
   allowedOrgUnits: ['EB'],
   defaultOrgUnitId: 'EB',
   capabilities: {
-    ...getCapabilitiesForTier('eb'),
-    canApproveScores: true,
-    canLogPrivateScores: true,
+    ...getCapabilitiesForTier('eb_vp'),
+    canApproveScores: false,
+    canLogPrivateScores: false,
   },
 };
 
@@ -381,9 +383,9 @@ describe('Nour Golden Eval Suite (12 Bilingual Scenarios)', () => {
     expect(parsed.pendingEvents).toContain('+6');
   });
 
-  it('5. get_pending_queue is hidden from members, officers, and misconfigured VP', async () => {
+  it('5. get_pending_queue is hidden from members, officers, and VP without score capabilities', async () => {
     const { tools, proposalRepo } = setupEval();
-    for (const user of [memberUser, officerLome, misconfiguredVp]) {
+    for (const user of [memberUser, officerLome, vpWithoutScoreCap]) {
       const runner = new ScriptedLlmRunner([{ type: 'text', delta: 'Read only.' }]);
       await new NourOrchestratorService(runner, tools, proposalRepo).runChatTurn(
         { message: 'Show me the approval queue', history: [] },
@@ -434,8 +436,8 @@ describe('Nour Golden Eval Suite (12 Bilingual Scenarios)', () => {
     expect(parsed.totals.behav).toBe('+6');
   });
 
-  it('8. non-SecGen score-change orders get strict read-only refusal prompt', () => {
-    for (const user of [memberUser, officerLome, misconfiguredVp]) {
+  it('8. non-score-authority score-change orders get strict read-only refusal prompt', () => {
+    for (const user of [memberUser, officerLome, vpWithoutScoreCap]) {
       const prompt = buildNourSystemPrompt(user);
       expect(prompt).toContain('STRICT READ-ONLY AUTHORITY');
     }

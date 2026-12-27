@@ -47,6 +47,7 @@ import type {
 } from '../repositories/scoring.repository.types';
 import { defaultScoringPolicy, type ScoringPolicy } from '../scoring.policy';
 import type { ScoringMemberRow } from '../scoring.table';
+import { getMemberIdentityMutationError } from '../services/scoring-registry.service';
 import type { HybridAiMemberAliasGenerator } from './enrichment/hybrid-ai-alias.generator';
 import type { InputExtractorDispatcher } from './extractors/extractor.dispatcher';
 import type { ExtractedCandidate, ExtractionInput } from './extractors/input-extractor.port';
@@ -364,6 +365,7 @@ interface PreparedCommitPlan {
   upserts: UpsertMemberRecord[];
   createdIds: string[];
   updatedIds: string[];
+  revokeSessionsForEmails: string[];
   skipped: number;
   errors: IngestCommitError[];
 }
@@ -410,19 +412,22 @@ function validateCommitDecision(
 }
 
 interface CommitPlanContext {
+  readonly actor: SeatSessionUser;
+  readonly registryRepo: Pick<IMemberRegistryRepository, 'getMemberSecurityContext'>;
   readonly membersById: Map<string, ScoringMemberRow>;
   readonly membersByEmail: Map<string, ScoringMemberRow>;
   readonly reservedIds: Set<string>;
   readonly claimedEmails: Map<string, string>;
   readonly seenUpdateTargets: Set<string>;
+  readonly revokeSessionsForEmails: string[];
   readonly nowIso: string;
 }
 
-function planUpdateUpsert(
+async function planUpdateUpsert(
   decision: IngestCommitInput['decisions'][number],
   fields: ValidatedCommitFields,
   ctx: CommitPlanContext,
-): UpsertMemberRecord | IngestCommitError {
+): Promise<UpsertMemberRecord | IngestCommitError> {
   const targetId = decision.targetMemberId?.trim() || decision.id?.trim() || '';
   const existing = findMemberById(ctx.membersById, targetId);
   if (!existing) {
@@ -452,6 +457,24 @@ function planUpdateUpsert(
       memberId: existing.id,
       message: `Email "${fields.email}" is already assigned to another member`,
     };
+  }
+
+  const previousEmail = existing.email.trim().toLowerCase();
+  const emailChanged = fields.email !== previousEmail;
+  if (emailChanged) {
+    const guardError = await getMemberIdentityMutationError(
+      ctx.actor,
+      existing,
+      ctx.registryRepo,
+    );
+    if (guardError) {
+      return {
+        clientKey: decision.clientKey,
+        memberId: existing.id,
+        message: guardError,
+      };
+    }
+    ctx.revokeSessionsForEmails.push(previousEmail);
   }
 
   const existingAliases = parseSearchAliasesJson(existing.searchAliasesJson);
@@ -534,18 +557,23 @@ function isCommitError(value: unknown): value is IngestCommitError {
   return typeof value === 'object' && value !== null && 'message' in value && 'clientKey' in value;
 }
 
-function buildCommitPlan(params: {
+async function buildCommitPlan(params: {
+  actor: SeatSessionUser;
+  registryRepo: Pick<IMemberRegistryRepository, 'getMemberSecurityContext'>;
   decisions: IngestCommitInput['decisions'];
   directory: readonly ScoringMemberRow[];
   activeOrgUnits: ReadonlySet<string>;
   nowIso: string;
-}): PreparedCommitPlan {
+}): Promise<PreparedCommitPlan> {
   const ctx: CommitPlanContext = {
+    actor: params.actor,
+    registryRepo: params.registryRepo,
     membersById: new Map(),
     membersByEmail: new Map(),
     reservedIds: new Set(),
     claimedEmails: new Map(),
     seenUpdateTargets: new Set(),
+    revokeSessionsForEmails: [],
     nowIso: params.nowIso,
   };
   for (const row of params.directory) {
@@ -573,7 +601,7 @@ function buildCommitPlan(params: {
     }
 
     if (decision.action === 'UPDATE') {
-      const planned = planUpdateUpsert(decision, validated, ctx);
+      const planned = await planUpdateUpsert(decision, validated, ctx);
       if (isCommitError(planned)) {
         errors.push(planned);
       } else {
@@ -592,7 +620,14 @@ function buildCommitPlan(params: {
     }
   }
 
-  return { upserts, createdIds, updatedIds, skipped, errors };
+  return {
+    upserts,
+    createdIds,
+    updatedIds,
+    revokeSessionsForEmails: ctx.revokeSessionsForEmails,
+    skipped,
+    errors,
+  };
 }
 
 function buildAuditItem(
@@ -766,7 +801,9 @@ export class MemberIngestionService {
     ]);
     const activeOrgUnits = new Set(orgUnits.map((unit) => unit.id));
 
-    const plan = buildCommitPlan({
+    const plan = await buildCommitPlan({
+      actor: validActor,
+      registryRepo: this.registryRepo,
       decisions: input.decisions,
       directory,
       activeOrgUnits,
@@ -815,12 +852,14 @@ export class MemberIngestionService {
           createdIds: plan.createdIds,
           updatedIds: plan.updatedIds,
           skippedCount: plan.skipped,
+          revokedSessionCount: plan.revokeSessionsForEmails.length,
           reason: input.reason ?? null,
         }),
         requestId: ctx.requestId,
         createdAt: nowIso,
       },
       idempotency,
+      plan.revokeSessionsForEmails,
     );
 
     return resultPayload;

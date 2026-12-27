@@ -16,7 +16,7 @@ import {
 } from './context-search.service';
 
 function makeActor(overrides: Partial<SeatSessionUser> = {}): SeatSessionUser {
-  const tier = overrides.tier ?? 'eb';
+  const tier = overrides.tier ?? 'eb_secgen';
   return {
     id: overrides.id ?? 'user-secgen',
     email: overrides.email ?? 'secgen@nvmsa.org',
@@ -332,6 +332,7 @@ describe('ContextSearchService', () => {
       fullName: 'Nour Al-Mansour',
       email: 'nour@nvmsa.org',
       orgUnitId: 'SCOPH',
+      roleTier: 'member',
       membershipStatus: 'ACTIVE',
       scoringEligible: true,
       normalizedName: 'nour al-mansour',

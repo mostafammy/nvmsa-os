@@ -22,7 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { isScoreAuthoritySeat, MAX_ATTACHED_CONTEXTS } from '@shared/constants';
+import { MAX_ATTACHED_CONTEXTS } from '@shared/constants';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
 import { Button } from '../../../ui/Button';
@@ -111,7 +111,9 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threads, setThreads] = useState<AssistantThreadSummary[]>([]);
 
-  const hasScoreAuthority = isScoreAuthoritySeat(user);
+  const hasScoreAuthority = Boolean(
+    user?.capabilities.canApproveScores || user?.capabilities.canLogPrivateScores,
+  );
   const quickPrompts = useMemo(
     () => getContextScopedQuickPrompts(attachedContexts, hasScoreAuthority),
     [attachedContexts, hasScoreAuthority],
@@ -153,7 +155,22 @@ export function NourPanel({ open, originRect = null, onClose }: NourPanelProps) 
     if (!isWideDesktop) {
       onClose('default');
     }
-    openMemberInspector({ memberId });
+    const attached = attachedContexts.find(
+      (item) => item.kind === 'member' && item.id === memberId,
+    );
+    openMemberInspector({
+      memberId,
+      ...(attached
+        ? {
+            seed: {
+              fullName: attached.label,
+              orgUnitId: attached.meta?.orgUnitId ?? attached.badge ?? '',
+              rank: attached.meta?.rank,
+              activeTotalX100: attached.meta?.pointsX100,
+            },
+          }
+        : {}),
+    });
   };
 
   useEffect(() => {

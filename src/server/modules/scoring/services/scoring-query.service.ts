@@ -55,7 +55,13 @@ export class ScoringQueryService {
     actor: SeatSessionUser | null,
   ): Promise<ScoringMemberView[]> {
     if (!actor) throw new UnauthorizedError('Sign in to search members');
-    if (!actor.capabilities.canSubmitScoringBatch && !actor.capabilities.canManageScoringRegistry) {
+    if (
+      actor.tier !== 'super_admin' &&
+      !actor.capabilities.canSubmitScoringBatch &&
+      !actor.capabilities.canManageScoringRegistry &&
+      !actor.capabilities.canApproveScores &&
+      !actor.capabilities.canLogPrivateScores
+    ) {
       throw new ForbiddenError('Missing capability to search the membership directory');
     }
     const rows = await this.registryRepo.listMembers({
@@ -105,13 +111,15 @@ export class ScoringQueryService {
       };
     }
 
+    const canViewPrivate = this.policy.canViewMemberPrivatePillars(actor, effectiveMemberId);
+
     const [member, summary, history, rankInfo] = await Promise.all([
       this.registryRepo.findMemberById(effectiveMemberId),
       this.readRepo.getMemberSummary(effectiveMemberId, activePeriod),
       this.readRepo.listMemberLedger({
         memberId: effectiveMemberId,
         period: activePeriod,
-        includePrivate: this.policy.canViewMemberPrivatePillars(actor, effectiveMemberId),
+        includePrivate: canViewPrivate,
         limit: 150,
       }),
       this.readRepo.computeEligibleRank(
@@ -121,17 +129,30 @@ export class ScoringQueryService {
       ),
     ]);
 
-    const totals = {
-      repPointsX100: summary?.repPointsX100 ?? 0,
-      mgrPointsX100: summary?.mgrPointsX100 ?? 0,
-      corePointsX100: summary?.corePointsX100 ?? 0,
-      discPointsX100: summary?.discPointsX100 ?? 0,
-      behavPointsX100: summary?.behavPointsX100 ?? 0,
-      rawTotalX100: summary?.rawTotalX100 ?? 0,
-      weightedTotalX100: summary?.weightedTotalX100 ?? 0,
-      publicTotalX100: summary?.publicTotalX100 ?? 0,
-      approvedEntryCount: summary?.approvedEntryCount ?? 0,
-    };
+    const publicTotalX100 = summary?.publicTotalX100 ?? 0;
+    const totals = canViewPrivate
+      ? {
+          repPointsX100: summary?.repPointsX100 ?? 0,
+          mgrPointsX100: summary?.mgrPointsX100 ?? 0,
+          corePointsX100: summary?.corePointsX100 ?? 0,
+          discPointsX100: summary?.discPointsX100 ?? 0,
+          behavPointsX100: summary?.behavPointsX100 ?? 0,
+          rawTotalX100: summary?.rawTotalX100 ?? 0,
+          weightedTotalX100: summary?.weightedTotalX100 ?? 0,
+          publicTotalX100,
+          approvedEntryCount: summary?.approvedEntryCount ?? 0,
+        }
+      : {
+          repPointsX100: summary?.repPointsX100 ?? 0,
+          mgrPointsX100: summary?.mgrPointsX100 ?? 0,
+          corePointsX100: summary?.corePointsX100 ?? 0,
+          discPointsX100: 0,
+          behavPointsX100: 0,
+          rawTotalX100: publicTotalX100,
+          weightedTotalX100: publicTotalX100,
+          publicTotalX100,
+          approvedEntryCount: summary?.approvedEntryCount ?? 0,
+        };
 
     return {
       period: activePeriod,

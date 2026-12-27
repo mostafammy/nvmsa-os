@@ -1,5 +1,7 @@
 import type { VisibleSeatTier } from '@shared/constants';
 import type {
+  AdminMemberAccessView,
+  AdminMembersQuery,
   AuditLogQuery,
   LcConfig,
   OfficeSeatView,
@@ -10,6 +12,8 @@ import type {
   SeatOverrideView,
   TierPolicyView,
   UpdateLcConfigInput,
+  UpdateMemberOverrideInput,
+  UpdateMemberRoleInput,
   UpdateSeatInput,
   UpdateSeatOverrideInput,
   UpdateSeatScopeInput,
@@ -23,6 +27,7 @@ export const adminKeys = {
   orgUnits: ['admin', 'org-units'] as const,
   config: ['admin', 'config'] as const,
   permissions: ['admin', 'permissions'] as const,
+  members: (query: AdminMembersQuery = {}) => ['admin', 'members', query] as const,
   auditLogs: (query: AuditLogQuery) => ['admin', 'audit-logs', query] as const,
 };
 
@@ -183,6 +188,62 @@ export async function resetAdminSeatOverride(
     'DELETE',
     reason ? { reason } : undefined,
     'Could not reset seat permission overrides',
+  );
+}
+
+export async function fetchAdminMembers(
+  query: AdminMembersQuery = {},
+): Promise<AdminMemberAccessView[]> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.roleTier) params.set('roleTier', query.roleTier);
+  if (query.customOnly !== undefined) {
+    params.set('customOnly', query.customOnly ? 'true' : 'false');
+  }
+  if (query.limit) params.set('limit', String(query.limit));
+  const qs = params.toString();
+  const body = await fetchAdminJson<{ members: AdminMemberAccessView[] }>(
+    `/api/v1/admin/members${qs ? `?${qs}` : ''}`,
+    'Failed to load member access directory',
+  );
+  return body.members;
+}
+
+export async function updateAdminMemberRole(
+  memberId: string,
+  input: UpdateMemberRoleInput,
+): Promise<AdminMemberAccessView> {
+  const body = await sendAdminMutation<{ member: AdminMemberAccessView }>(
+    `/api/v1/admin/members/${encodeURIComponent(memberId)}/role`,
+    'PATCH',
+    input,
+    'Could not update member role tier',
+  );
+  return body.member;
+}
+
+export async function updateAdminMemberOverride(
+  memberId: string,
+  input: UpdateMemberOverrideInput,
+): Promise<AdminMemberAccessView> {
+  const body = await sendAdminMutation<{ member: AdminMemberAccessView }>(
+    `/api/v1/admin/permissions/members/${encodeURIComponent(memberId)}`,
+    'PATCH',
+    input,
+    'Could not update member permission overrides',
+  );
+  return body.member;
+}
+
+export async function resetAdminMemberOverride(
+  memberId: string,
+  reason?: string,
+): Promise<void> {
+  await sendAdminMutation<{ reset: boolean }>(
+    `/api/v1/admin/permissions/members/${encodeURIComponent(memberId)}`,
+    'DELETE',
+    reason ? { reason } : undefined,
+    'Could not reset member permission overrides',
   );
 }
 

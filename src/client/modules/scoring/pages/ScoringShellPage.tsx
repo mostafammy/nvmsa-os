@@ -3,7 +3,6 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Award, ShieldAlert, Sparkles } from 'lucide-react';
 import { LazyMotion, MotionConfig, m } from 'motion/react';
-import { isScoreAuthoritySeat } from '@shared/constants';
 import { useSession } from '../../../core/auth/useSession';
 import { MOTION_EASE } from '../../../core/motion/tokens';
 import { useSlidingPill } from '../../../core/motion/useSlidingPill';
@@ -49,10 +48,9 @@ export function ScoringShellPage() {
     if (quickOpen) setHasQuickOpened(true);
   }, [quickOpen]);
 
-  const hasScoreAuthority = isScoreAuthoritySeat(user);
   const canSubmit = Boolean(user?.capabilities.canSubmitScoringBatch);
-  const canApprove = hasScoreAuthority && Boolean(user?.capabilities.canApproveScores);
-  const canLogPrivate = hasScoreAuthority && Boolean(user?.capabilities.canLogPrivateScores);
+  const canApprove = Boolean(user?.capabilities.canApproveScores);
+  const canLogPrivate = Boolean(user?.capabilities.canLogPrivateScores);
   const canManageRegistry = Boolean(user?.capabilities.canManageScoringRegistry);
 
   const openQuick = useCallback(() => setQuickOpen(true), []);

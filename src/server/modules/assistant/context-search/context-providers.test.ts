@@ -12,7 +12,7 @@ import { ScoringRuleContextSearchProvider } from './rule-context.provider';
 import { OrgUnitContextSearchProvider } from './unit-context.provider';
 
 function makeActor(overrides: Partial<SeatSessionUser> = {}): SeatSessionUser {
-  const tier = overrides.tier ?? 'eb';
+  const tier = overrides.tier ?? 'eb_secgen';
   return {
     id: overrides.id ?? 'user-secgen',
     email: overrides.email ?? 'secgen@nvmsa.org',
@@ -29,9 +29,9 @@ function makeActor(overrides: Partial<SeatSessionUser> = {}): SeatSessionUser {
 const SECGEN_ACTOR = makeActor({
   id: 'user-secgen',
   seatCode: 'SecGen',
-  tier: 'eb',
+  tier: 'eb_secgen',
   capabilities: {
-    ...getCapabilitiesForTier('eb'),
+    ...getCapabilitiesForTier('eb_secgen'),
     canApproveScores: true,
     canLogPrivateScores: true,
     canManageScoringRegistry: true,
@@ -67,6 +67,7 @@ function makeMemberRow(
 ): ScoringMemberRow {
   return {
     orgUnitId: 'SCOME',
+    roleTier: 'member',
     membershipStatus: 'ACTIVE',
     scoringEligible: true,
     isActive: true,
@@ -170,7 +171,7 @@ describe('canViewMemberEmails', () => {
       canViewMemberEmails(
         makeActor({
           seatCode: 'SecGen',
-          tier: 'eb',
+          tier: 'eb_secgen',
           capabilities: {
             ...getCapabilitiesForTier('member'),
             canApproveScores: true,
@@ -198,14 +199,14 @@ describe('canViewMemberEmails', () => {
       canViewMemberEmails(
         makeActor({
           seatCode: 'VP',
-          tier: 'eb',
+          tier: 'eb_secgen',
           capabilities: {
             ...getCapabilitiesForTier('member'),
             canApproveScores: true,
           },
         }),
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 
@@ -475,8 +476,8 @@ describe('OrgUnitContextSearchProvider', () => {
     const byCode = await provider.search('SCOME', REGULAR_MEMBER_ACTOR, 5);
     expect(byCode[0]?.item.id).toBe('SCOME');
 
-    const byAlias = await provider.search('RSD', REGULAR_MEMBER_ACTOR, 5);
-    expect(byAlias[0]?.item.id).toBe('RSDD');
+    const byAlias = await provider.search('RSDD', REGULAR_MEMBER_ACTOR, 5);
+    expect(byAlias[0]?.item.id).toBe('RSD');
     expect(byAlias[0]?.matchedField).toBe('alias');
 
     const byName = await provider.search('Medical Education', REGULAR_MEMBER_ACTOR, 5);

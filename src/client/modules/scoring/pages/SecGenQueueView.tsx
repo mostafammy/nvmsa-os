@@ -1,3 +1,4 @@
+import { lazy, Suspense, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Download, ExternalLink, XCircle } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
@@ -12,7 +13,6 @@ import {
   approveEventBatch,
   awardStreakBonus,
   fetchSecGenQueue,
-  getScoringExportUrl,
   rejectEventBatch,
   reviewClaim,
   scoringKeys,
@@ -20,11 +20,18 @@ import {
 import { EventApprovalCard } from '../components/EventApprovalCard';
 import { StreakAlertsBanner } from '../components/StreakAlertsBanner';
 
+const LazyScoringExportModal = lazy(() =>
+  import('../components/ScoringExportModal').then((m) => ({ default: m.ScoringExportModal })),
+);
+
 export function SecGenQueueView() {
   const { user } = useSession();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const userId = user?.id ?? 'anon';
+  const [exportOpen, setExportOpen] = useState(false);
+  const [hasExportOpened, setHasExportOpened] = useState(false);
+  const [exportOrigin, setExportOrigin] = useState<HTMLElement | null>(null);
 
   const queueQuery = useQuery({
     queryKey: scoringKeys.queue(userId),
@@ -107,18 +114,18 @@ export function SecGenQueueView() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <a href={getScoringExportUrl('leaderboard', queue?.period)} className="inline-flex">
-            <Button variant="secondary" size="sm">
-              <Download className="h-4 w-4" />
-              Leaderboard CSV
-            </Button>
-          </a>
-          <a href={getScoringExportUrl('ledger', queue?.period)} className="inline-flex">
-            <Button variant="secondary" size="sm">
-              <Download className="h-4 w-4" />
-              Full Ledger CSV
-            </Button>
-          </a>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={(e) => {
+              setExportOrigin(e.currentTarget);
+              setHasExportOpened(true);
+              setExportOpen(true);
+            }}
+          >
+            <Download className="h-4 w-4" />
+            Export Data
+          </Button>
         </div>
       </div>
 
@@ -233,6 +240,17 @@ export function SecGenQueueView() {
           </AnimatePresence>
         )}
       </section>
+
+      {(exportOpen || hasExportOpened) && (
+        <Suspense fallback={null}>
+          <LazyScoringExportModal
+            open={exportOpen}
+            onClose={() => setExportOpen(false)}
+            originElement={exportOrigin}
+            defaultPeriod={queue?.period}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

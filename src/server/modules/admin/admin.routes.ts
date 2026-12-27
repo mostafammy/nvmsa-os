@@ -3,9 +3,12 @@ import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  AdminMembersQuerySchema,
   AuditLogQuerySchema,
   PatchOrgUnitInputSchema,
   UpdateLcConfigInputSchema,
+  UpdateMemberOverrideInputSchema,
+  UpdateMemberRoleInputSchema,
   UpdateSeatInputSchema,
   UpdateSeatOverrideInputSchema,
   UpdateSeatScopeInputSchema,
@@ -15,6 +18,7 @@ import {
 import type { AppEnv } from '../../core/config/env';
 import { createDb } from '../../core/db/client';
 import { requireCapability } from '../../core/middleware/require-role';
+import { requireSameOrigin } from '../../core/middleware/security-headers';
 import { D1AdminRepository } from './admin.repository';
 import { AdminService } from './admin.service';
 
@@ -38,6 +42,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .patch(
     '/seats/:seatCode',
     requireCapability('canManageSeats'),
+    requireSameOrigin(),
     zValidator('json', UpdateSeatInputSchema),
     async (c) => {
       const seatCode = decodeURIComponent(c.req.param('seatCode'));
@@ -51,6 +56,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .put(
     '/seats/:seatCode/units',
     requireCapability('canManageSeats'),
+    requireSameOrigin(),
     zValidator('json', UpdateSeatScopeInputSchema),
     async (c) => {
       const seatCode = decodeURIComponent(c.req.param('seatCode'));
@@ -74,6 +80,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .post(
     '/org-units',
     requireCapability('canManageOrgUnits'),
+    requireSameOrigin(),
     zValidator('json', UpsertOrgUnitInputSchema),
     async (c) => {
       const input = c.req.valid('json');
@@ -87,6 +94,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .patch(
     '/org-units/:id',
     requireCapability('canManageOrgUnits'),
+    requireSameOrigin(),
     zValidator('json', PatchOrgUnitInputSchema),
     async (c) => {
       const id = decodeURIComponent(c.req.param('id'));
@@ -106,6 +114,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .patch(
     '/config',
     requireCapability('canManageConfig'),
+    requireSameOrigin(),
     zValidator('json', UpdateLcConfigInputSchema),
     async (c) => {
       const input = c.req.valid('json');
@@ -115,14 +124,15 @@ export const adminRoutes = new Hono<AppEnv>()
       return c.json({ config });
     },
   )
-  .get('/permissions', requireCapability('canManageConfig'), async (c) => {
+  .get('/permissions', requireCapability('canManagePermissions'), async (c) => {
     const service = createAdminService(c.env.DB);
     const overview = await service.getPermissionsOverview(c.get('user'));
     return c.json(overview);
   })
   .patch(
     '/permissions/tiers/:tier',
-    requireCapability('canManageConfig'),
+    requireCapability('canManagePermissions'),
+    requireSameOrigin(),
     zValidator('json', UpdateTierPolicyInputSchema),
     async (c) => {
       const tier = decodeURIComponent(c.req.param('tier'));
@@ -140,7 +150,8 @@ export const adminRoutes = new Hono<AppEnv>()
   )
   .patch(
     '/permissions/seats/:seatCode',
-    requireCapability('canManageConfig'),
+    requireCapability('canManagePermissions'),
+    requireSameOrigin(),
     zValidator('json', UpdateSeatOverrideInputSchema),
     async (c) => {
       const seatCode = decodeURIComponent(c.req.param('seatCode'));
@@ -156,16 +167,85 @@ export const adminRoutes = new Hono<AppEnv>()
       return c.json({ seat });
     },
   )
-  .delete('/permissions/seats/:seatCode', requireCapability('canManageConfig'), async (c) => {
-    const seatCode = decodeURIComponent(c.req.param('seatCode'));
-    const rawBody = await c.req.json().catch(() => undefined);
-    const parsed = optionalReasonBodySchema.safeParse(rawBody);
-    const reason = parsed.success ? parsed.data?.reason : undefined;
-    const service = createAdminService(c.env.DB);
-    await service.resetSeatOverride(seatCode, reason, c.get('user'), c.get('requestId'));
-    c.set('telemetryOutcome', 'committed');
-    return c.json({ reset: true, seatCode });
-  })
+  .delete(
+    '/permissions/seats/:seatCode',
+    requireCapability('canManagePermissions'),
+    requireSameOrigin(),
+    async (c) => {
+      const seatCode = decodeURIComponent(c.req.param('seatCode'));
+      const rawBody = await c.req.json().catch(() => undefined);
+      const parsed = optionalReasonBodySchema.safeParse(rawBody);
+      const reason = parsed.success ? parsed.data?.reason : undefined;
+      const service = createAdminService(c.env.DB);
+      await service.resetSeatOverride(seatCode, reason, c.get('user'), c.get('requestId'));
+      c.set('telemetryOutcome', 'committed');
+      return c.json({ reset: true, seatCode });
+    },
+  )
+  .get(
+    '/members',
+    requireCapability('canManagePermissions'),
+    zValidator('query', AdminMembersQuerySchema),
+    async (c) => {
+      const query = c.req.valid('query');
+      const service = createAdminService(c.env.DB);
+      const members = await service.listMembersAccess(query, c.get('user'));
+      return c.json({ members });
+    },
+  )
+  .patch(
+    '/members/:memberId/role',
+    requireCapability('canManagePermissions'),
+    requireSameOrigin(),
+    zValidator('json', UpdateMemberRoleInputSchema),
+    async (c) => {
+      const memberId = decodeURIComponent(c.req.param('memberId'));
+      const input = c.req.valid('json');
+      const service = createAdminService(c.env.DB);
+      const member = await service.updateMemberRole(
+        memberId,
+        input,
+        c.get('user'),
+        c.get('requestId'),
+      );
+      c.set('telemetryOutcome', 'committed');
+      return c.json({ member });
+    },
+  )
+  .patch(
+    '/permissions/members/:memberId',
+    requireCapability('canManagePermissions'),
+    requireSameOrigin(),
+    zValidator('json', UpdateMemberOverrideInputSchema),
+    async (c) => {
+      const memberId = decodeURIComponent(c.req.param('memberId'));
+      const input = c.req.valid('json');
+      const service = createAdminService(c.env.DB);
+      const member = await service.updateMemberOverride(
+        memberId,
+        input,
+        c.get('user'),
+        c.get('requestId'),
+      );
+      c.set('telemetryOutcome', 'committed');
+      return c.json({ member });
+    },
+  )
+  .delete(
+    '/permissions/members/:memberId',
+    requireCapability('canManagePermissions'),
+    requireSameOrigin(),
+    async (c) => {
+      const memberId = decodeURIComponent(c.req.param('memberId'));
+      const rawBody = await c.req.json().catch(() => undefined);
+      const parsed = optionalReasonBodySchema.safeParse(rawBody);
+      const reason = parsed.success ? parsed.data?.reason : undefined;
+      const service = createAdminService(c.env.DB);
+      await service.resetMemberOverride(memberId, reason, c.get('user'), c.get('requestId'));
+      c.set('telemetryOutcome', 'committed');
+      return c.json({ reset: true, memberId });
+    },
+  )
   .get(
     '/audit-logs',
     requireCapability('canManageConfig'),

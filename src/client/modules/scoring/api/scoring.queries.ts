@@ -18,6 +18,10 @@ import type {
   ScoreAuditQuery,
   ScoreAuditResponse,
   ScoringEventSummaryView,
+  ScoringExportFormat,
+  ScoringExportPeriodsResponse,
+  ScoringExportScope,
+  ScoringExportTable,
   ScoringMemberView,
   ScoringRuleView,
   SecGenQueueResponse,
@@ -44,6 +48,7 @@ export const scoringKeys = {
   queue: (userId: string, period?: string) =>
     ['scoring', userId, 'queue', period ?? 'active'] as const,
   registry: (userId: string) => ['scoring', userId, 'registry'] as const,
+  exportPeriods: (userId: string) => ['scoring', userId, 'export-periods'] as const,
   audit: (
     userId: string,
     params: { memberId?: string; operation?: string; period?: string },
@@ -317,6 +322,78 @@ export async function fetchScoreAudit(query: ScoreAuditQuery): Promise<ScoreAudi
   });
   if (!res.ok) throw await parseApiError(res, 'Failed to load score history');
   return (await res.json()) as ScoreAuditResponse;
+}
+
+export async function fetchScoringExportPeriods(): Promise<ScoringExportPeriodsResponse> {
+  const res = await fetch('/api/v1/scoring/admin/export/periods', {
+    method: 'GET',
+    credentials: 'include',
+  });
+  if (!res.ok) throw await parseApiError(res, 'Failed to load export periods');
+  return (await res.json()) as ScoringExportPeriodsResponse;
+}
+
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const match = /filename\*?=(?:UTF-8''|")?([^";\r\n]+)"?/i.exec(header);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1].trim());
+  } catch {
+    return match[1].trim();
+  }
+}
+
+export async function downloadScoringExport(params: {
+  scope: ScoringExportScope;
+  format: ScoringExportFormat;
+  period?: string;
+  orgUnitId?: string;
+  table?: ScoringExportTable;
+}): Promise<{ filename: string }> {
+  const qs = new URLSearchParams({
+    scope: params.scope,
+    format: params.format,
+  });
+  if (params.period) qs.set('period', params.period);
+  if (params.orgUnitId) qs.set('orgUnitId', params.orgUnitId);
+  if (params.table) qs.set('table', params.table);
+
+  const res = await fetch(`/api/v1/scoring/admin/export?${qs.toString()}`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+  if (!res.ok) throw await parseApiError(res, 'Export failed');
+
+  const ext =
+    params.format === 'xlsx'
+      ? 'xlsx'
+      : params.format === 'json'
+        ? 'json'
+        : params.scope === 'full' && params.table !== 'ledger'
+          ? 'zip'
+          : 'csv';
+  const fallbackName =
+    params.scope === 'full'
+      ? `nvmsa-scoring-migration-${params.period ?? 'active'}.${ext}`
+      : `nvmsa-leaderboard-${params.period ?? 'active'}.${ext}`;
+  const filename =
+    parseContentDispositionFilename(res.headers.get('content-disposition')) ?? fallbackName;
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
+  return { filename };
 }
 
 export function getScoringExportUrl(type: 'leaderboard' | 'ledger', period?: string): string {

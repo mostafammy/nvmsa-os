@@ -8,6 +8,7 @@ import { OrgUnitRowCard } from './OrgUnitRowCard';
 interface OrgUnitsPanelProps {
   units: OrgUnit[];
   requiresReason: boolean;
+  sharedReason?: string;
   isCreateBusy: boolean;
   isUpdateBusy: boolean;
   onCreate: (input: UpsertOrgUnitInput) => Promise<void>;
@@ -17,6 +18,7 @@ interface OrgUnitsPanelProps {
 export function OrgUnitsPanel({
   units,
   requiresReason,
+  sharedReason = '',
   isCreateBusy,
   isUpdateBusy,
   onCreate,
@@ -28,15 +30,19 @@ export function OrgUnitsPanel({
   const [newAccent, setNewAccent] = useState<AccentToken>('teal');
   const [newReason, setNewReason] = useState('');
 
+  const effectiveReason = newReason.trim() || sharedReason.trim();
+  const missingReason = requiresReason && effectiveReason.length < 3;
+
   const handleCreateUnit = async (event: FormEvent) => {
     event.preventDefault();
+    if (missingReason) return;
     await onCreate({
       code: newCode.trim().toUpperCase(),
       name: newName.trim(),
       kind: newKind,
       accentToken: newAccent,
       isActive: true,
-      ...(newReason.trim() ? { reason: newReason.trim() } : {}),
+      ...(effectiveReason ? { reason: effectiveReason } : {}),
     });
     setNewCode('');
     setNewName('');
@@ -47,7 +53,7 @@ export function OrgUnitsPanel({
     <section className="space-y-4">
       <form onSubmit={handleCreateUnit} className="panel-glow space-y-3.5 p-4 sm:p-5">
         <div className="flex items-center gap-2 text-[15px] font-medium text-ink">
-          <Users className="h-4 w-4 text-brand-text" />
+          <Users className="h-4 w-4 text-brand-text" aria-hidden="true" />
           <span>Add Organization Unit</span>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
@@ -97,7 +103,7 @@ export function OrgUnitsPanel({
               </option>
             ))}
           </select>
-          {requiresReason && (
+          {requiresReason && sharedReason.trim().length < 3 && (
             <input
               type="text"
               required
@@ -109,7 +115,7 @@ export function OrgUnitsPanel({
               className="field flex-1"
             />
           )}
-          <Button type="submit" size="sm" disabled={isCreateBusy}>
+          <Button type="submit" size="sm" disabled={isCreateBusy || missingReason}>
             Add Org Unit
           </Button>
         </div>
@@ -120,6 +126,7 @@ export function OrgUnitsPanel({
           key={unit.id}
           unit={unit}
           requiresReason={requiresReason}
+          sharedReason={sharedReason}
           isBusy={isUpdateBusy}
           onSave={onUpdate}
         />

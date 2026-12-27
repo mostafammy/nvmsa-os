@@ -164,7 +164,7 @@ describe('ingestion & assistant schema contracts', () => {
         action: 'CREATE',
         fullName: 'Sara Ahmed',
         email: 'bad-email',
-        orgUnitId: 'CBSDD',
+        orgUnitId: 'CBSD',
       }).success,
     ).toBe(false);
 
@@ -174,7 +174,7 @@ describe('ingestion & assistant schema contracts', () => {
         action: 'CREATE',
         fullName: 'Sara Ahmed',
         email: 'sara@gmail.com',
-        orgUnitId: 'CBSDD',
+        orgUnitId: 'CBSD',
         membershipStatus: 'ACTIVE',
       }).success,
     ).toBe(true);
@@ -222,7 +222,7 @@ describe('ingestion & assistant schema contracts', () => {
             id: 'NVMSA-2627-060',
             fullName: 'Sara Ahmed',
             email: 'sara@gmail.com',
-            orgUnitId: 'CBSDD',
+            orgUnitId: 'CBSD',
             membershipStatus: 'ACTIVE',
             newAliases: ['سارة أحمد'],
           },

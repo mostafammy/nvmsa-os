@@ -4,8 +4,10 @@ import {
   getCapabilitiesForTier,
   resolveEffectiveCapabilities,
   SUPER_ADMIN_SEAT_CODE,
+  TIER_LABELS,
   type ConfigurableCapabilities,
   type LcPolicyFlags,
+  type MemberRoleTier,
   type NullableConfigurableCapabilities,
 } from '@shared/constants';
 import type { SeatSessionUser } from '@shared/types';
@@ -13,6 +15,7 @@ import type { Env } from '../config/env';
 import type { AppDatabase } from '../db/client';
 import {
   lcConfig,
+  memberCapabilityOverrides,
   officeSeats,
   scoringMembers,
   seatAllowedUnits,
@@ -26,6 +29,7 @@ export type RegistryMemberSnapshot = {
   fullName: string;
   email: string;
   orgUnitId: string;
+  roleTier?: MemberRoleTier;
   isActive: boolean;
 };
 
@@ -42,6 +46,8 @@ export interface SeatPolicySnapshot {
   allowedOrgUnits?: string[];
   tierPolicy?: Partial<ConfigurableCapabilities> | null;
   seatOverride?: NullableConfigurableCapabilities | null;
+  memberTierPolicy?: Partial<ConfigurableCapabilities> | null;
+  memberOverride?: NullableConfigurableCapabilities | null;
   lcConfig?: LcPolicyFlags | null;
 }
 
@@ -121,17 +127,23 @@ export function resolveSeatUserFromSnapshot(
 
   const member = snapshot.registryMember;
   if (member && member.isActive) {
+    const memberRoleTier: MemberRoleTier = member.roleTier ?? 'member';
     return {
       id: identity.id,
       name: member.fullName || identity.name,
       email,
       seatCode: member.id,
-      seatTitle: 'NVMSA Member',
-      tier: 'member',
+      seatTitle: memberRoleTier === 'member' ? 'NVMSA Member' : TIER_LABELS[memberRoleTier],
+      tier: memberRoleTier,
       allowedOrgUnits: [member.orgUnitId],
       defaultOrgUnitId: member.orgUnitId,
       memberId: member.id,
-      capabilities: getCapabilitiesForTier('member'),
+      capabilities: resolveEffectiveCapabilities({
+        tier: memberRoleTier,
+        tierPolicy: snapshot.memberTierPolicy,
+        seatOverride: snapshot.memberOverride,
+        lcConfig: snapshot.lcConfig,
+      }),
     };
   }
 
@@ -198,6 +210,7 @@ export async function resolveSeatUser(
             fullName: scoringMembers.fullName,
             email: scoringMembers.email,
             orgUnitId: scoringMembers.orgUnitId,
+            roleTier: scoringMembers.roleTier,
             isActive: scoringMembers.isActive,
           })
           .from(scoringMembers)
@@ -222,10 +235,52 @@ export async function resolveSeatUser(
     .limit(1);
 
   if (!seat) {
+    if (!registryMember) {
+      return resolveSeatUserFromSnapshot(identity, {
+        superAdminEmail,
+        seat: null,
+        registryMember: null,
+      });
+    }
+
+    const memberRoleTier: MemberRoleTier = registryMember.roleTier ?? 'member';
+    const [memberTierPolicyRow, memberOverrideRow, lcConfigRow] = await Promise.all([
+      queryOptionalPolicy(
+        async () =>
+          (
+            await db
+              .select()
+              .from(tierCapabilities)
+              .where(eq(tierCapabilities.tier, memberRoleTier))
+              .limit(1)
+          )[0] ?? null,
+        null,
+      ),
+      queryOptionalPolicy(
+        async () =>
+          (
+            await db
+              .select()
+              .from(memberCapabilityOverrides)
+              .where(eq(memberCapabilityOverrides.memberId, registryMember.id))
+              .limit(1)
+          )[0] ?? null,
+        null,
+      ),
+      queryOptionalPolicy(
+        async () =>
+          (await db.select().from(lcConfig).where(eq(lcConfig.id, 'default')).limit(1))[0] ?? null,
+        null,
+      ),
+    ]);
+
     return resolveSeatUserFromSnapshot(identity, {
       superAdminEmail,
       seat: null,
       registryMember,
+      memberTierPolicy: memberTierPolicyRow,
+      memberOverride: memberOverrideRow,
+      lcConfig: lcConfigRow ?? DEFAULT_LC_CONFIG,
     });
   }
 

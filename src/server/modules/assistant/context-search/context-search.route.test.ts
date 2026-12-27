@@ -24,7 +24,7 @@ const MOCK_ENV = {
 } as Env;
 
 function makeActor(overrides: Partial<SeatSessionUser> = {}): SeatSessionUser {
-  const tier = overrides.tier ?? 'eb';
+  const tier = overrides.tier ?? 'eb_secgen';
   return {
     id: overrides.id ?? 'u-secgen',
     email: overrides.email ?? 'secgen@nvmsa.org',
@@ -41,9 +41,9 @@ function makeActor(overrides: Partial<SeatSessionUser> = {}): SeatSessionUser {
 const SECGEN_ACTOR = makeActor({
   id: 'u-secgen',
   seatCode: 'SecGen',
-  tier: 'eb',
+  tier: 'eb_secgen',
   capabilities: {
-    ...getCapabilitiesForTier('eb'),
+    ...getCapabilitiesForTier('eb_secgen'),
     canApproveScores: true,
     canLogPrivateScores: true,
     canManageScoringRegistry: true,
@@ -70,6 +70,7 @@ const SEED_MEMBERS: ScoringMemberRow[] = [
     searchAliasesJson: '["أحمد حسن"]',
     email: 'ahmed.hassan@nvmsa.org',
     orgUnitId: 'SCOME',
+    roleTier: 'member',
     membershipStatus: 'ACTIVE',
     scoringEligible: true,
     isActive: true,
@@ -83,6 +84,7 @@ const SEED_MEMBERS: ScoringMemberRow[] = [
     searchAliasesJson: '["سلمى عادل"]',
     email: 'salma.adel@nvmsa.org',
     orgUnitId: 'SCOPH',
+    roleTier: 'member',
     membershipStatus: 'ACTIVE',
     scoringEligible: true,
     isActive: true,

@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Lock } from 'lucide-react';
+import { getTierRank, TIER_LABELS } from '@shared/constants';
 import type { OfficeSeatView, OrgUnit } from '@shared/types';
 import { Badge } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
@@ -8,7 +10,10 @@ interface SeatRowCardProps {
   seat: OfficeSeatView;
   availableUnits: OrgUnit[];
   requiresReason: boolean;
+  sharedReason?: string;
   isBusy: boolean;
+  canManageThisSeat: boolean;
+  lockLabel?: string;
   onSaveSeat: (
     seatCode: string,
     payload: { assignedEmail?: string; isActive?: boolean; reason?: string },
@@ -29,7 +34,10 @@ export function SeatRowCard({
   seat,
   availableUnits,
   requiresReason,
+  sharedReason = '',
   isBusy,
+  canManageThisSeat,
+  lockLabel = 'Higher Authority · Locked',
   onSaveSeat,
   onSaveScope,
 }: SeatRowCardProps) {
@@ -45,12 +53,19 @@ export function SeatRowCard({
     setSelectedUnits(seat.allowedOrgUnits);
   }, [seat]);
 
+  useEffect(() => {
+    if (!canManageThisSeat && editingScope) {
+      setEditingScope(false);
+    }
+  }, [canManageThisSeat, editingScope]);
+
   const seatDirty =
     email.trim().toLowerCase() !== seat.assignedEmail || isActive !== seat.isActive;
   const scopeDirty = !sameUnitSet(selectedUnits, seat.allowedOrgUnits);
   const anyDirty = seatDirty || scopeDirty;
 
   const toggleUnit = (unitId: string) => {
+    if (!canManageThisSeat) return;
     setSelectedUnits((prev) =>
       prev.includes(unitId) ? prev.filter((id) => id !== unitId) : [...prev, unitId],
     );
@@ -58,22 +73,22 @@ export function SeatRowCard({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!anyDirty) return;
+    if (!canManageThisSeat || !anyDirty) return;
 
-    const trimmedReason = reason.trim() || undefined;
+    const effectiveReason = reason.trim() || sharedReason.trim() || undefined;
     if (seatDirty) {
       await onSaveSeat(seat.seatCode, {
         ...(email.trim().toLowerCase() !== seat.assignedEmail
           ? { assignedEmail: email.trim().toLowerCase() }
           : {}),
         ...(isActive !== seat.isActive ? { isActive } : {}),
-        ...(trimmedReason ? { reason: trimmedReason } : {}),
+        ...(effectiveReason ? { reason: effectiveReason } : {}),
       });
     }
     if (scopeDirty && selectedUnits.length > 0) {
       await onSaveScope(seat.seatCode, {
         allowedOrgUnits: selectedUnits,
-        ...(trimmedReason ? { reason: trimmedReason } : {}),
+        ...(effectiveReason ? { reason: effectiveReason } : {}),
       });
     }
     setReason('');
@@ -86,9 +101,18 @@ export function SeatRowCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[15px] font-medium text-ink">{seat.seatCode}</span>
-            <Badge>{seat.branch.replace('_', ' ')}</Badge>
+            <Badge>{TIER_LABELS[seat.tier]}</Badge>
+            <Badge className="border-line bg-sunken text-muted">
+              Rank {getTierRank(seat.tier)}
+            </Badge>
             {!seat.isActive && (
-              <Badge className="border-red-400/35 bg-red-500/20 text-red-200">Inactive</Badge>
+              <Badge className="border-red-400/35 bg-red-500/15 text-red-200">Inactive</Badge>
+            )}
+            {!canManageThisSeat && (
+              <Badge className="border-amber-400/35 bg-amber-500/15 text-amber-200">
+                <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
+                {lockLabel}
+              </Badge>
             )}
           </div>
           <p className="mt-1 text-[14px] text-ink-soft">{seat.title}</p>
@@ -99,24 +123,27 @@ export function SeatRowCard({
                 {selectedUnits.join(', ') || 'None'}
               </span>
             </span>
-            <button
-              type="button"
-              onClick={() => setEditingScope((prev) => !prev)}
-              className="cursor-pointer text-[12px] font-medium text-brand-text underline underline-offset-4 hover:text-ink"
-            >
-              {editingScope ? 'Hide Scopes' : 'Edit Scopes'}
-            </button>
+            {canManageThisSeat && (
+              <button
+                type="button"
+                onClick={() => setEditingScope((prev) => !prev)}
+                className="cursor-pointer text-[12px] font-medium text-brand-text underline underline-offset-4 hover:text-ink"
+              >
+                {editingScope ? 'Hide Scopes' : 'Edit Scopes'}
+              </button>
+            )}
           </div>
         </div>
 
         <ActiveToggle
           checked={isActive}
+          disabled={!canManageThisSeat || isBusy}
           onChange={setIsActive}
           label={`Toggle ${seat.seatCode} active`}
         />
       </div>
 
-      {editingScope && (
+      {editingScope && canManageThisSeat && (
         <div className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-sunken/70 p-2.5">
           {availableUnits.map((unit) => {
             const checked = selectedUnits.includes(unit.id);
@@ -125,6 +152,7 @@ export function SeatRowCard({
                 key={unit.id}
                 type="button"
                 aria-pressed={checked}
+                disabled={!canManageThisSeat}
                 onClick={() => toggleUnit(unit.id)}
                 className={`min-h-10 cursor-pointer rounded-xl border px-2.5 font-mono text-[12px] transition-colors ${
                   checked
@@ -143,32 +171,40 @@ export function SeatRowCard({
         <input
           type="email"
           required
+          disabled={!canManageThisSeat || isBusy}
           aria-label={`Assigned Gmail for ${seat.seatCode}`}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="field flex-1"
+          className="field flex-1 disabled:cursor-not-allowed disabled:opacity-45"
         />
-        {requiresReason && (
+        {requiresReason && canManageThisSeat && sharedReason.trim().length < 3 && (
           <input
             type="text"
             required={anyDirty}
             minLength={3}
+            disabled={isBusy}
             placeholder="Audit reason..."
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            className="field sm:w-52"
+            className="field sm:w-44"
           />
         )}
         <Button
           type="submit"
           size="sm"
-          disabled={!anyDirty || selectedUnits.length === 0 || isBusy}
+          disabled={
+            !canManageThisSeat ||
+            !anyDirty ||
+            selectedUnits.length === 0 ||
+            isBusy ||
+            (requiresReason && (reason.trim() || sharedReason.trim()).length < 3)
+          }
         >
           Save Seat
         </Button>
       </div>
 
-      {email.trim().toLowerCase() !== seat.assignedEmail && (
+      {canManageThisSeat && email.trim().toLowerCase() !== seat.assignedEmail && (
         <p className="text-[13px] font-medium text-amber-200">
           Saving revokes active login sessions for {seat.assignedEmail} immediately.
         </p>

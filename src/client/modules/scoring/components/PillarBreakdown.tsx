@@ -1,8 +1,6 @@
-import { m } from 'motion/react';
 import { PILLAR_LABELS, PILLAR_WEIGHTS_BPS, type ScoringPillar } from '@shared/constants';
 import { formatPoints } from '@shared/domain/scoring';
 import type { PillarTotalsView } from '@shared/types';
-import { MOTION_EASE } from '../../../core/motion/tokens';
 
 type PillarBreakdownTotals = Pick<
   PillarTotalsView,
@@ -58,19 +56,20 @@ export function PillarBreakdown({
                 {formatPoints(value)}
               </span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-white/[0.08]">
-              <m.div
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: widthPct / 100 }}
-                transition={{
-                  duration: 0.52,
-                  delay: idx * 0.05,
-                  ease: MOTION_EASE.enter,
-                }}
-                className={`h-full w-full rounded-full transition-colors duration-200 ${
+            <div
+              className="h-2 overflow-hidden rounded-full bg-white/[0.08]"
+              style={{ boxShadow: 'inset 0 0 0 1px rgb(255 241 214 / 0.06)' }}
+            >
+              <div
+                className={`h-full w-full rounded-full ${
                   value < 0 ? 'bg-red-700' : barClass
                 }`}
-                style={{ transformOrigin: 'left', willChange: 'transform' }}
+                style={{
+                  transform: `scaleX(${widthPct / 100})`,
+                  transformOrigin: 'left',
+                  transition: `transform 520ms cubic-bezier(0.22, 1, 0.36, 1) ${idx * 45}ms, background-color 200ms ease`,
+                  willChange: 'transform',
+                }}
               />
             </div>
           </div>

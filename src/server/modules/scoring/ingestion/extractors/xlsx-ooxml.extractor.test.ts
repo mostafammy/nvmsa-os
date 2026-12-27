@@ -187,7 +187,7 @@ describe('XlsxOoxmlExtractor', () => {
     expect(result.candidates[1]).toMatchObject({
       id: '2042',
       fullName: "Omar <H> 'Adel'",
-      orgUnitId: 'CBSDD',
+      orgUnitId: 'CBSD',
     });
     expect(result.candidates[1]?.email).toBeUndefined();
   });
@@ -321,7 +321,7 @@ describe('DelimitedSheetExtractor', () => {
     expect(result.candidates[1]).toMatchObject({
       fullName: 'Mariam Samir',
       email: 'mariam@gmail.com',
-      orgUnitId: 'PNSDD',
+      orgUnitId: 'PNSD',
       searchAliases: ['مريم سمير', 'Mariam S.'],
     });
   });
@@ -339,7 +339,7 @@ describe('DelimitedSheetExtractor', () => {
     expect(result.candidates[0]).toMatchObject({
       fullName: 'Nadia Kamal',
       email: 'nadia@gmail.com',
-      orgUnitId: 'CBSDD',
+      orgUnitId: 'CBSD',
     });
   });
 });

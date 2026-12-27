@@ -52,6 +52,7 @@ export const verifications = sqliteTable('verification', {
 
 export {
   lcConfig,
+  memberCapabilityOverrides,
   officeSeats,
   orgUnits,
   seatAllowedUnits,

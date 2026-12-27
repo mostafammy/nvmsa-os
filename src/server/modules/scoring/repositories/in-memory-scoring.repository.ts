@@ -1,4 +1,8 @@
-import { DEFAULT_LC_CONFIG, type MembershipStatus } from '@shared/constants';
+import {
+  DEFAULT_LC_CONFIG,
+  getCapabilitiesForTier,
+  type MembershipStatus,
+} from '@shared/constants';
 import { computeSummaryTotals } from '@shared/domain/scoring';
 import type {
   LcConfigPublic,
@@ -31,6 +35,7 @@ import type {
   EnrichedScoreChangeEventRow,
   InsertApprovedEntryAtomicCommand,
   IScoringRepository,
+  MemberSecurityContext,
   PillarDelta,
   RejectEventBatchAtomicCommand,
   ReplaceLedgerEntryAtomicCommand,
@@ -49,6 +54,8 @@ export class InMemoryScoringRepository implements IScoringRepository {
   readonly summariesMap = new Map<string, MemberScoreSummaryRow>();
   readonly changeEvents: ScoreChangeEventRow[] = [];
   readonly auditLogs: ScoringAuditLogRow[] = [];
+  readonly revokedSessionEmails: string[] = [];
+  readonly memberSecurityContexts = new Map<string, MemberSecurityContext>();
   readonly idempotencyMap = new Map<string, IdempotencyRecordInput>();
   lcConfigState: LcConfigPublic = { ...DEFAULT_LC_CONFIG };
 
@@ -229,10 +236,27 @@ export class InMemoryScoringRepository implements IScoringRepository {
     return null;
   }
 
+  async getMemberSecurityContext(memberId: string): Promise<MemberSecurityContext | null> {
+    const member = this.membersMap.get(memberId);
+    if (!member) return null;
+    const configured = this.memberSecurityContexts.get(memberId);
+    if (configured) {
+      return {
+        activeSeatTier: configured.activeSeatTier,
+        effectiveCapabilities: { ...configured.effectiveCapabilities },
+      };
+    }
+    return {
+      activeSeatTier: null,
+      effectiveCapabilities: getCapabilitiesForTier(member.roleTier),
+    };
+  }
+
   async upsertMembersAtomic(
     rows: readonly UpsertMemberRecord[],
     audit: ScoringAuditLogRow,
     idempotency?: IdempotencyRecordInput,
+    revokeSessionsForEmails?: readonly string[],
   ): Promise<{ created: number; updated: number }> {
     const projectedEmails = new Map<string, string>();
     for (const existing of this.membersMap.values()) {
@@ -260,6 +284,7 @@ export class InMemoryScoringRepository implements IScoringRepository {
         email: r.email,
         orgUnitId: r.orgUnitId,
         membershipStatus: r.membershipStatus,
+        roleTier: prev?.roleTier ?? 'member',
         scoringEligible: r.scoringEligible,
         isActive: r.isActive,
         createdAt: prev?.createdAt ?? r.nowIso,
@@ -272,6 +297,16 @@ export class InMemoryScoringRepository implements IScoringRepository {
         this.idempKey(idempotency.key, idempotency.userId, idempotency.route),
         idempotency,
       );
+    }
+    if (revokeSessionsForEmails && revokeSessionsForEmails.length > 0) {
+      const seen = new Set<string>();
+      for (const email of revokeSessionsForEmails) {
+        const lower = email.trim().toLowerCase();
+        if (lower && !seen.has(lower)) {
+          seen.add(lower);
+          this.revokedSessionEmails.push(lower);
+        }
+      }
     }
     return { created, updated };
   }
@@ -290,6 +325,7 @@ export class InMemoryScoringRepository implements IScoringRepository {
       updatedAt: string;
     }>,
     audit: ScoringAuditLogRow,
+    revokeSessionsForEmail?: string,
   ): Promise<ScoringMemberRow> {
     const prev = this.membersMap.get(id);
     if (!prev) throw new NotFoundError(`Member "${id}" not found`);
@@ -304,6 +340,9 @@ export class InMemoryScoringRepository implements IScoringRepository {
     const next: ScoringMemberRow = { ...prev, ...patch };
     this.membersMap.set(id, next);
     this.auditLogs.push({ ...audit });
+    if (revokeSessionsForEmail) {
+      this.revokedSessionEmails.push(revokeSessionsForEmail.toLowerCase());
+    }
     return { ...next };
   }
 
@@ -837,5 +876,48 @@ export class InMemoryScoringRepository implements IScoringRepository {
       .filter((ev) => ev.memberId === memberId && ev.scoringPeriod === period)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
       .map((ev) => ({ ...ev }));
+  }
+
+  async insertAuditLog(audit: ScoringAuditLogRow): Promise<void> {
+    this.auditLogs.push({ ...audit });
+  }
+
+  async listExportPeriods(): Promise<string[]> {
+    const periods = new Set<string>();
+    for (const s of this.summariesMap.values()) {
+      if (s.scoringPeriod) periods.add(s.scoringPeriod);
+    }
+    for (const l of this.ledgerMap.values()) {
+      if (l.scoringPeriod) periods.add(l.scoringPeriod);
+    }
+    return [...periods].sort((a, b) => b.localeCompare(a));
+  }
+
+  async listAllRules(): Promise<ScoringRuleRow[]> {
+    return [...this.rulesMap.values()]
+      .sort((a, b) => a.pillar.localeCompare(b.pillar) || a.ruleCode.localeCompare(b.ruleCode))
+      .map((r) => ({ ...r }));
+  }
+
+  async listEventsForExport(period?: string): Promise<ScoringEventRow[]> {
+    return [...this.eventsMap.values()]
+      .filter((e) => (period ? e.scoringPeriod === period : true))
+      .sort(
+        (a, b) => b.eventDate.localeCompare(a.eventDate) || b.createdAt.localeCompare(a.createdAt),
+      )
+      .map((e) => ({ ...e }));
+  }
+
+  async listSummariesForExport(period?: string): Promise<MemberScoreSummaryRow[]> {
+    return [...this.summariesMap.values()]
+      .filter((s) => (period ? s.scoringPeriod === period : true))
+      .map((s) => ({ ...s }));
+  }
+
+  async listFullLedgerForExport(period?: string): Promise<EnrichedMemberLedgerRow[]> {
+    return [...this.ledgerMap.values()]
+      .filter((l) => (period ? l.scoringPeriod === period : true))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((l) => this.enrichWithMember(l));
   }
 }

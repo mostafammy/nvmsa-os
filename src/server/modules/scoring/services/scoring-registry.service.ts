@@ -1,4 +1,6 @@
 import {
+  canActorManageTargetTier,
+  CONFIGURABLE_CAPABILITIES,
   INELIGIBLE_MEMBERSHIP_STATUSES,
   resolveCanonicalOrgUnitId,
 } from '@shared/constants';
@@ -26,11 +28,35 @@ import {
   DeterministicMemberAliasGenerator,
   type IMemberAliasGenerator,
 } from '../ports/member-alias-generator.port';
+import type { ScoringMemberRow } from '../scoring.table';
 import type {
   IMemberRegistryRepository,
   IScoringReadRepository,
   UpsertMemberRecord,
 } from '../repositories/scoring.repository.types';
+
+export async function getMemberIdentityMutationError(
+  actor: SeatSessionUser,
+  existing: ScoringMemberRow,
+  registryRepo: Pick<IMemberRegistryRepository, 'getMemberSecurityContext'>,
+): Promise<string | null> {
+  if (actor.tier === 'super_admin') return null;
+  if (!canActorManageTargetTier(actor.tier, existing.roleTier)) {
+    return `Insufficient rank to change email or deactivate member "${existing.id}" (${existing.roleTier})`;
+  }
+  const sec = await registryRepo.getMemberSecurityContext(existing.id);
+  if (!sec) return null;
+  if (sec.activeSeatTier && !canActorManageTargetTier(actor.tier, sec.activeSeatTier)) {
+    return `Insufficient rank to change email or deactivate member "${existing.id}" linked to active seat (${sec.activeSeatTier})`;
+  }
+  const higherCaps = CONFIGURABLE_CAPABILITIES.filter(
+    ({ key }) => sec.effectiveCapabilities[key] === true && !actor.capabilities[key],
+  ).map(({ key }) => key);
+  if (higherCaps.length > 0) {
+    return `Cannot change email or deactivate member "${existing.id}" holding capabilities you lack: ${higherCaps.join(', ')}`;
+  }
+  return null;
+}
 
 export class ScoringRegistryService {
   constructor(
@@ -66,11 +92,12 @@ export class ScoringRegistryService {
     const validActor = this.assertManager(actor, input.reason);
     const activeUnits = new Set((await this.readRepo.listOrgUnits()).map((u) => u.id));
     const existingRows = await this.registryRepo.findMembersByIds(input.members.map((m) => m.id));
-    const existingIds = new Set(existingRows.map((m) => m.id));
+    const existingById = new Map(existingRows.map((row) => [row.id, row]));
 
     const errors: ImportMembersResult['errors'] = [];
     const seenIds = new Set<string>();
     const seenEmails = new Set<string>();
+    const revokeSessionsForEmails: string[] = [];
     const nowIso = this.clock().toISOString();
     const toUpsert: UpsertMemberRecord[] = [];
     let toCreate = 0;
@@ -101,8 +128,27 @@ export class ScoringRegistryService {
       seenIds.add(m.id);
       seenEmails.add(email);
 
-      if (existingIds.has(m.id)) toUpdate += 1;
-      else toCreate += 1;
+      const existing = existingById.get(m.id);
+      if (existing) {
+        const nextIsActive = m.isActive ?? true;
+        const emailChanged = email !== existing.email.trim().toLowerCase();
+        const deactivated = nextIsActive === false && existing.isActive;
+        if (emailChanged || deactivated) {
+          const guardError = await getMemberIdentityMutationError(
+            validActor,
+            existing,
+            this.registryRepo,
+          );
+          if (guardError) {
+            errors.push({ index: i, memberId: m.id, message: guardError });
+            continue;
+          }
+          revokeSessionsForEmails.push(existing.email.trim().toLowerCase());
+        }
+        toUpdate += 1;
+      } else {
+        toCreate += 1;
+      }
 
       const defaultEligible = !INELIGIBLE_MEMBERSHIP_STATUSES.includes(m.membershipStatus);
       toUpsert.push({
@@ -129,7 +175,6 @@ export class ScoringRegistryService {
       };
     }
 
-    const existingById = new Map(existingRows.map((row) => [row.id, row]));
     const providedById = new Map(input.members.map((m) => [m.id, m.searchAliases]));
     const aliasesMap = await this.aliasGenerator.generateAliasesBatch(
       toUpsert.map((row) => ({
@@ -146,23 +191,29 @@ export class ScoringRegistryService {
       searchAliasesJson: serializeSearchAliases(aliasesMap.get(row.id) ?? []),
     }));
 
-    const result = await this.registryRepo.upsertMembersAtomic(enrichedToUpsert, {
-      id: crypto.randomUUID(),
-      entityType: 'MEMBER',
-      entityId: 'BULK_IMPORT',
-      actorId: validActor.id,
-      actorSeat: validActor.seatCode,
-      actorRole: validActor.tier,
-      action: 'IMPORT_MEMBERS',
-      diffJson: JSON.stringify({
-        totalReceived: input.members.length,
-        toCreate,
-        toUpdate,
-        reason: input.reason ?? null,
-      }),
-      requestId,
-      createdAt: nowIso,
-    });
+    const result = await this.registryRepo.upsertMembersAtomic(
+      enrichedToUpsert,
+      {
+        id: crypto.randomUUID(),
+        entityType: 'MEMBER',
+        entityId: 'BULK_IMPORT',
+        actorId: validActor.id,
+        actorSeat: validActor.seatCode,
+        actorRole: validActor.tier,
+        action: 'IMPORT_MEMBERS',
+        diffJson: JSON.stringify({
+          totalReceived: input.members.length,
+          toCreate,
+          toUpdate,
+          revokedSessionCount: revokeSessionsForEmails.length,
+          reason: input.reason ?? null,
+        }),
+        requestId,
+        createdAt: nowIso,
+      },
+      undefined,
+      revokeSessionsForEmails,
+    );
 
     return {
       dryRun: false,
@@ -182,6 +233,22 @@ export class ScoringRegistryService {
     const validActor = this.assertManager(actor, input.reason);
     const existing = await this.registryRepo.findMemberById(memberId);
     if (!existing) throw new NotFoundError(`Member "${memberId}" not found`);
+
+    const normalizedNextEmail = input.email?.trim().toLowerCase();
+    const emailChanged =
+      normalizedNextEmail !== undefined &&
+      normalizedNextEmail !== existing.email.trim().toLowerCase();
+    const deactivated = input.isActive === false && existing.isActive;
+    const revokeSessionsForEmail = emailChanged || deactivated ? existing.email : undefined;
+
+    if (emailChanged || deactivated) {
+      const guardError = await getMemberIdentityMutationError(
+        validActor,
+        existing,
+        this.registryRepo,
+      );
+      if (guardError) throw new ForbiddenError(guardError);
+    }
 
     const canonicalOrgUnitId = input.orgUnitId
       ? resolveCanonicalOrgUnitId(input.orgUnitId)
@@ -217,7 +284,7 @@ export class ScoringRegistryService {
           }
         : {}),
       ...(nextAliasesJson !== undefined ? { searchAliasesJson: nextAliasesJson } : {}),
-      ...(input.email !== undefined ? { email: input.email.trim().toLowerCase() } : {}),
+      ...(normalizedNextEmail !== undefined ? { email: normalizedNextEmail } : {}),
       ...(canonicalOrgUnitId !== undefined ? { orgUnitId: canonicalOrgUnitId } : {}),
       ...(input.membershipStatus !== undefined ? { membershipStatus: input.membershipStatus } : {}),
       ...(input.scoringEligible !== undefined ? { scoringEligible: input.scoringEligible } : {}),
@@ -225,18 +292,28 @@ export class ScoringRegistryService {
       updatedAt: nowIso,
     };
 
-    const updated = await this.registryRepo.updateMemberAtomic(memberId, patch, {
-      id: crypto.randomUUID(),
-      entityType: 'MEMBER',
-      entityId: memberId,
-      actorId: validActor.id,
-      actorSeat: validActor.seatCode,
-      actorRole: validActor.tier,
-      action: 'UPDATE_MEMBER',
-      diffJson: JSON.stringify({ before: existing, after: patch, reason: input.reason ?? null }),
-      requestId,
-      createdAt: nowIso,
-    });
+    const updated = await this.registryRepo.updateMemberAtomic(
+      memberId,
+      patch,
+      {
+        id: crypto.randomUUID(),
+        entityType: 'MEMBER',
+        entityId: memberId,
+        actorId: validActor.id,
+        actorSeat: validActor.seatCode,
+        actorRole: validActor.tier,
+        action: 'UPDATE_MEMBER',
+        diffJson: JSON.stringify({
+          before: existing,
+          after: patch,
+          revokedSessions: Boolean(revokeSessionsForEmail),
+          reason: input.reason ?? null,
+        }),
+        requestId,
+        createdAt: nowIso,
+      },
+      revokeSessionsForEmail,
+    );
 
     return projectMember(updated);
   }

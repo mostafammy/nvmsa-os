@@ -130,6 +130,7 @@ const SEED_MEMBERS: ScoringMemberRow[] = [
     email: 'sara@nvmsa.org',
     orgUnitId: 'SCOME',
     membershipStatus: 'ACTIVE',
+    roleTier: 'member',
     scoringEligible: true,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -143,6 +144,7 @@ const SEED_MEMBERS: ScoringMemberRow[] = [
     email: 'ali@nvmsa.org',
     orgUnitId: 'SCOME',
     membershipStatus: 'ACTIVE',
+    roleTier: 'member',
     scoringEligible: true,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -156,6 +158,7 @@ const SEED_MEMBERS: ScoringMemberRow[] = [
     email: 'alumni@nvmsa.org',
     orgUnitId: 'EB',
     membershipStatus: 'ALUMNI',
+    roleTier: 'member',
     scoringEligible: false,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -169,11 +172,11 @@ const secGenActor: SeatSessionUser = {
   email: 'sec.gen.nvmsa@gmail.com',
   seatCode: 'SecGen',
   seatTitle: 'Secretary General',
-  tier: 'eb',
+  tier: 'eb_secgen',
   allowedOrgUnits: ['EB'],
   defaultOrgUnitId: 'EB',
   capabilities: {
-    ...getCapabilitiesForTier('eb'),
+    ...getCapabilitiesForTier('eb_secgen'),
     canApproveScores: true,
     canLogPrivateScores: true,
     canManageScoringRegistry: true,
@@ -186,10 +189,10 @@ const vpActor: SeatSessionUser = {
   email: 'vp.nvmsa@gmail.com',
   seatCode: 'VP',
   seatTitle: 'Vice President',
-  tier: 'eb',
+  tier: 'eb_vp',
   allowedOrgUnits: ['EB'],
   defaultOrgUnitId: 'EB',
-  capabilities: getCapabilitiesForTier('eb'),
+  capabilities: getCapabilitiesForTier('eb_vp'),
 };
 
 const lomeActor: SeatSessionUser = {
@@ -391,6 +394,7 @@ describe('Scoring Engine Services End-to-End', () => {
         email: `member${i}@nvmsa.org`,
         orgUnitId: 'SCOME',
         membershipStatus: 'ACTIVE',
+        roleTier: 'member',
         scoringEligible: true,
         isActive: true,
         createdAt: '2026-01-01T00:00:00.000Z',
@@ -554,7 +558,7 @@ describe('Scoring Engine Services End-to-End', () => {
     expect(repo.changeEvents.some((e) => e.operation === 'REPLACE_ENTRY')).toBe(true);
   });
 
-  it('hard-blocks non-SecGen/non-SuperAdmin seats even if capabilities are misconfigured', async () => {
+  it('allows capability-delegated seats and blocks actors lacking score authority capabilities', async () => {
     const { approval, discipline, audit, query } = setup();
     const superAdminActor: SeatSessionUser = {
       id: 'u-super',
@@ -567,15 +571,15 @@ describe('Scoring Engine Services End-to-End', () => {
       defaultOrgUnitId: 'EB',
       capabilities: getCapabilitiesForTier('super_admin'),
     };
-    const misconfiguredVp: SeatSessionUser = {
+    const delegatedVp: SeatSessionUser = {
       ...vpActor,
       capabilities: {
-        ...getCapabilitiesForTier('eb'),
+        ...getCapabilitiesForTier('eb_vp'),
         canApproveScores: true,
         canLogPrivateScores: true,
       },
     };
-    const misconfiguredPres: SeatSessionUser = {
+    const presWithoutScoreCap: SeatSessionUser = {
       id: 'u-pres',
       name: 'President',
       email: 'president.nvmsa@gmail.com',
@@ -586,12 +590,12 @@ describe('Scoring Engine Services End-to-End', () => {
       defaultOrgUnitId: 'EB',
       capabilities: {
         ...getCapabilitiesForTier('eb_president'),
-        canApproveScores: true,
-        canLogPrivateScores: true,
+        canApproveScores: false,
+        canLogPrivateScores: false,
       },
     };
 
-    for (const denied of [misconfiguredVp, misconfiguredPres, lomeActor, saraMemberActor]) {
+    for (const denied of [vpActor, presWithoutScoreCap, lomeActor, saraMemberActor]) {
       await expect(approval.getSecGenQueue(undefined, denied)).rejects.toThrow(ForbiddenError);
       await expect(
         discipline.logDirectPrivateEntry(
@@ -606,6 +610,17 @@ describe('Scoring Engine Services End-to-End', () => {
         query.getMemberScorecard(DEFAULT_SCORING_PERIOD, denied, 'NVMSA-2627-002'),
       ).rejects.toThrow(ForbiddenError);
     }
+
+    // Delegated VP holding score capabilities IS authorized
+    await expect(approval.getSecGenQueue(undefined, delegatedVp)).resolves.toMatchObject({
+      period: DEFAULT_SCORING_PERIOD,
+    });
+    await expect(
+      discipline.logDirectPrivateEntry(
+        { memberId: 'NVMSA-2627-002', ruleId: 'r-p4-late', modifier: 'NONE', reason: 'Delegated' },
+        delegatedVp,
+      ),
+    ).resolves.toMatchObject({ memberId: 'NVMSA-2627-002', computedPointsX100: -600 });
 
     // Super Admin is allowed (with mandatory reason)
     await expect(
@@ -785,6 +800,7 @@ describe('Scoring Engine Services End-to-End', () => {
       email: 'inactive@nvmsa.org',
       orgUnitId: 'SCOME',
       membershipStatus: 'ACTIVE',
+      roleTier: 'member',
       scoringEligible: true,
       isActive: false,
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -845,5 +861,257 @@ describe('Scoring Engine Services End-to-End', () => {
     await expect(
       query.getPublicMemberProfile('NVMSA-2627-INACTIVE', DEFAULT_SCORING_PERIOD, null),
     ).rejects.toThrow(NotFoundError);
+  });
+
+  it('revokes active sessions when a member email changes or isActive becomes false', async () => {
+    const { repo, registry } = setup();
+
+    // Non-identity update must NOT revoke sessions
+    await registry.updateMember(
+      'NVMSA-2627-001',
+      { fullName: 'Sara A. Updated' },
+      secGenActor,
+    );
+    expect(repo.revokedSessionEmails).toEqual([]);
+
+    // Email change MUST revoke sessions for the previous email
+    await registry.updateMember(
+      'NVMSA-2627-001',
+      { email: 'sara.new@nvmsa.org' },
+      secGenActor,
+    );
+    expect(repo.revokedSessionEmails).toEqual(['sara@nvmsa.org']);
+
+    // Deactivation MUST revoke sessions for the member email
+    await registry.updateMember(
+      'NVMSA-2627-002',
+      { isActive: false },
+      secGenActor,
+    );
+    expect(repo.revokedSessionEmails).toEqual(['sara@nvmsa.org', 'ali@nvmsa.org']);
+  });
+
+  it('blocks non-super_admin email reassignment or deactivation on higher/equal rank or higher-capability members', async () => {
+    const { repo, registry } = setup();
+
+    // Add a coordinator member and a member holding canApproveScores
+    repo.membersMap.set('NVMSA-2627-COORD', {
+      id: 'NVMSA-2627-COORD',
+      fullName: 'Coord Member',
+      normalizedName: 'coord member',
+      searchAliasesJson: '[]',
+      email: 'coord@nvmsa.org',
+      orgUnitId: 'SCOME',
+      membershipStatus: 'ACTIVE',
+      roleTier: 'coordinator',
+      scoringEligible: true,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    repo.membersMap.set('NVMSA-2627-APPROVER', {
+      id: 'NVMSA-2627-APPROVER',
+      fullName: 'Delegated Approver',
+      normalizedName: 'delegated approver',
+      searchAliasesJson: '[]',
+      email: 'approver@nvmsa.org',
+      orgUnitId: 'SCOME',
+      membershipStatus: 'ACTIVE',
+      roleTier: 'member',
+      scoringEligible: true,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    repo.memberSecurityContexts.set('NVMSA-2627-APPROVER', {
+      activeSeatTier: null,
+      effectiveCapabilities: {
+        ...getCapabilitiesForTier('member'),
+        canApproveScores: true,
+      },
+    });
+    repo.memberSecurityContexts.set('NVMSA-2627-001', {
+      activeSeatTier: 'eb_vp',
+      effectiveCapabilities: getCapabilitiesForTier('eb_vp'),
+    });
+
+    const presRegistryActor: SeatSessionUser = {
+      id: 'u-pres',
+      name: 'President',
+      email: 'pres@nvmsa.org',
+      seatCode: 'PRES',
+      seatTitle: 'President',
+      tier: 'eb_president',
+      allowedOrgUnits: ['EB'],
+      defaultOrgUnitId: 'EB',
+      capabilities: {
+        ...getCapabilitiesForTier('eb_president'),
+        canManageScoringRegistry: true,
+      },
+    };
+    const memberRegistryActor: SeatSessionUser = {
+      id: 'u-mem-reg',
+      name: 'Member Registrar',
+      email: 'reg@nvmsa.org',
+      seatCode: 'NVMSA-2627-099',
+      seatTitle: 'Member',
+      tier: 'member',
+      allowedOrgUnits: ['SCOME'],
+      defaultOrgUnitId: 'SCOME',
+      capabilities: {
+        ...getCapabilitiesForTier('member'),
+        canManageScoringRegistry: true,
+      },
+    };
+
+    // Equal/higher roleTier blocked for non-super_admin
+    await expect(
+      registry.updateMember('NVMSA-2627-COORD', { email: 'hijack@evil.org' }, memberRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      registry.updateMember('NVMSA-2627-COORD', { isActive: false }, memberRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Higher effective capability (canApproveScores) blocked even when roleTier is lower
+    await expect(
+      registry.updateMember('NVMSA-2627-APPROVER', { email: 'hijack@evil.org' }, presRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      registry.updateMember('NVMSA-2627-APPROVER', { isActive: false }, presRegistryActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // Active linked seat outranking actor (eb_vp > eb_secgen) blocked
+    await expect(
+      registry.updateMember('NVMSA-2627-001', { email: 'hijack@evil.org' }, secGenActor),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      registry.updateMember('NVMSA-2627-001', { isActive: false }, secGenActor),
+    ).rejects.toThrow(ForbiddenError);
+
+    // importMembers blocks entire import when any row tries to overwrite a privileged member
+    const blockedImport = await registry.importMembers(
+      {
+        dryRun: false,
+        members: [
+          {
+            id: 'NVMSA-2627-002',
+            fullName: 'Ali Hassan',
+            email: 'ali.new@nvmsa.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+          },
+          {
+            id: 'NVMSA-2627-APPROVER',
+            fullName: 'Delegated Approver',
+            email: 'hijack@evil.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+          },
+        ],
+      },
+      presRegistryActor,
+    );
+    expect(blockedImport.errors).toHaveLength(1);
+    expect(blockedImport.errors[0]?.memberId).toBe('NVMSA-2627-APPROVER');
+    expect(repo.membersMap.get('NVMSA-2627-002')?.email).toBe('ali@nvmsa.org');
+    expect(repo.membersMap.get('NVMSA-2627-APPROVER')?.email).toBe('approver@nvmsa.org');
+    expect(repo.revokedSessionEmails).toEqual([]);
+
+    // Legitimate importMembers email change + deactivation on lower-ranked members revokes sessions
+    repo.memberSecurityContexts.delete('NVMSA-2627-001');
+    const okImport = await registry.importMembers(
+      {
+        dryRun: false,
+        members: [
+          {
+            id: 'NVMSA-2627-001',
+            fullName: 'Sara Ahmed',
+            email: 'sara.updated@nvmsa.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+          },
+          {
+            id: 'NVMSA-2627-002',
+            fullName: 'Ali Hassan',
+            email: 'ali@nvmsa.org',
+            orgUnitId: 'SCOME',
+            membershipStatus: 'ACTIVE',
+            isActive: false,
+          },
+        ],
+      },
+      secGenActor,
+    );
+    expect(okImport.errors).toEqual([]);
+    expect(okImport.toUpdate).toBe(2);
+    expect(repo.revokedSessionEmails).toEqual(['sara@nvmsa.org', 'ali@nvmsa.org']);
+  });
+
+  it('redacts private pillar totals when an approver lacks canLogPrivateScores', async () => {
+    const { discipline, query } = setup();
+    await discipline.logDirectPrivateEntry(
+      {
+        memberId: 'NVMSA-2627-001',
+        ruleId: 'r-p4-late',
+        modifier: 'NONE',
+        notes: 'Private discipline deduction',
+      },
+      secGenActor,
+    );
+
+    const approverOnly: SeatSessionUser = {
+      id: 'u-approver-only',
+      name: 'Delegated Approver',
+      email: 'approver.only@nvmsa.org',
+      seatCode: 'VP',
+      seatTitle: 'Vice President',
+      tier: 'eb_vp',
+      allowedOrgUnits: ['EB'],
+      defaultOrgUnitId: 'EB',
+      capabilities: {
+        ...getCapabilitiesForTier('eb_vp'),
+        canApproveScores: true,
+        canLogPrivateScores: false,
+      },
+    };
+
+    const redactedCard = await query.getMemberScorecard(undefined, approverOnly, 'NVMSA-2627-001');
+    expect(redactedCard.history).toEqual([]);
+    expect(redactedCard.totals.discPointsX100).toBe(0);
+    expect(redactedCard.totals.behavPointsX100).toBe(0);
+    expect(redactedCard.totals.rawTotalX100).toBe(redactedCard.totals.publicTotalX100);
+    expect(redactedCard.totals.weightedTotalX100).toBe(redactedCard.totals.publicTotalX100);
+    expect(redactedCard.activeTotalX100).toBe(redactedCard.totals.publicTotalX100);
+
+    // SecGen (with canLogPrivateScores) and the member themselves still see private totals
+    const secGenCard = await query.getMemberScorecard(undefined, secGenActor, 'NVMSA-2627-001');
+    expect(secGenCard.totals.discPointsX100).toBe(-600);
+    const ownCard = await query.getMemberScorecard(undefined, saraMemberActor);
+    expect(ownCard.totals.discPointsX100).toBe(-600);
+  });
+
+  it('allows approvers without canSubmitScoringBatch to call searchMembers', async () => {
+    const { query } = setup();
+    const approverOnly: SeatSessionUser = {
+      id: 'u-approver-search',
+      name: 'Approver Only',
+      email: 'approver.search@nvmsa.org',
+      seatCode: 'TREAS',
+      seatTitle: 'Treasurer',
+      tier: 'eb_treasurer',
+      allowedOrgUnits: ['EB'],
+      defaultOrgUnitId: 'EB',
+      capabilities: {
+        ...getCapabilitiesForTier('eb_treasurer'),
+        canSubmitScoringBatch: false,
+        canManageScoringRegistry: false,
+        canApproveScores: true,
+        canLogPrivateScores: false,
+      },
+    };
+
+    const matches = await query.searchMembers({ q: 'Sara', limit: 10 }, approverOnly);
+    expect(matches.length).toBeGreaterThan(0);
+    expect(matches[0]?.id).toBe('NVMSA-2627-001');
   });
 });

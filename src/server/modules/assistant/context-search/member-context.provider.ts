@@ -1,4 +1,3 @@
-import { isScoreAuthoritySeat } from '@shared/constants';
 import { normalizeArabic, tokenizeBilingualName } from '@shared/domain/scoring';
 import type {
   AssistantContextMatchField,
@@ -22,9 +21,10 @@ const MAX_DIRECTORY_FETCH = 500;
 
 export function canViewMemberEmails(actor: SeatSessionUser): boolean {
   return Boolean(
-    actor.capabilities.canSubmitScoringBatch ||
+    actor.tier === 'super_admin' ||
+      actor.capabilities.canSubmitScoringBatch ||
       actor.capabilities.canManageScoringRegistry ||
-      (isScoreAuthoritySeat(actor) && actor.capabilities.canApproveScores),
+      actor.capabilities.canApproveScores,
   );
 }
 
@@ -154,7 +154,7 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
         offset: 0,
       });
       const canSeePrivateTotals = Boolean(
-        isScoreAuthoritySeat(actor) && actor.capabilities.canApproveScores,
+        actor.tier === 'super_admin' || actor.capabilities.canLogPrivateScores,
       );
 
       leaderboard.rows.forEach((row, index) => {

@@ -1,14 +1,21 @@
 import {
+  canActorChangeMemberRole,
+  canActorManageTargetTier,
   CONFIGURABLE_CAPABILITIES,
+  findEscalatedCapabilities,
+  hasAdminAccess,
+  isImmutableTarget,
   MASKED_SUPER_ADMIN_ROLE,
-  PRESIDENT_LOCKED_CAPABILITIES,
   resolveEffectiveCapabilities,
-  SUPER_ADMIN_SEAT_CODE,
   VISIBLE_SEAT_TIERS,
-  type ConfigurableCapabilityKey,
+  type SeatCapabilities,
+  type SeatTier,
   type VisibleSeatTier,
-} from '@shared/constants';
+} from '@shared/domain/authority';
 import type {
+  AdminHolderView,
+  AdminMemberAccessView,
+  AdminMembersQuery,
   AuditLogQuery,
   GovernanceAuditTargetType,
   LcConfig,
@@ -22,6 +29,8 @@ import type {
   SeatSessionUser,
   TierPolicyView,
   UpdateLcConfigInput,
+  UpdateMemberOverrideInput,
+  UpdateMemberRoleInput,
   UpdateSeatInput,
   UpdateSeatOverrideInput,
   UpdateSeatScopeInput,
@@ -35,9 +44,18 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../../core/errors/domain-errors';
-import type { IAdminRepository, SeatOverrideRecord } from './admin.repository';
+import type {
+  AdminMemberRecord,
+  IAdminRepository,
+  MemberOverrideRecord,
+  SeatOverrideRecord,
+} from './admin.repository';
 
-type GovernanceCapability = 'canManageSeats' | 'canManageOrgUnits' | 'canManageConfig';
+type GovernanceCapability =
+  | 'canManagePermissions'
+  | 'canManageSeats'
+  | 'canManageOrgUnits'
+  | 'canManageConfig';
 
 function assertCanManageGovernance(
   actor: SeatSessionUser | null,
@@ -63,15 +81,95 @@ function assertVisibleTier(rawTier: string): VisibleSeatTier {
   throw new ValidationError(`Tier "${rawTier}" cannot be configured via governance API`);
 }
 
-function assertPresidentCapabilitiesNotDisabled(
-  patch: Partial<Record<ConfigurableCapabilityKey, boolean | null | undefined>>,
+function assertCanMutateTarget(
+  actor: SeatSessionUser,
+  target: { tier: SeatTier; seatCode?: string; label: string },
 ): void {
-  for (const lockedKey of PRESIDENT_LOCKED_CAPABILITIES) {
-    if (patch[lockedKey] === false) {
-      throw new ConflictError(
-        `Cannot disable "${lockedKey}" for the President seat or tier`,
-      );
+  if (isImmutableTarget(target)) {
+    throw new ForbiddenError(`Target "${target.label}" is immutable`);
+  }
+  if (!canActorManageTargetTier(actor.tier, target.tier)) {
+    throw new ForbiddenError(
+      `Insufficient rank to manage "${target.label}" (${target.tier})`,
+    );
+  }
+}
+
+function assertNoEscalation(
+  actor: SeatSessionUser,
+  patch: NullableConfigurableCapabilitiesDto,
+): void {
+  const escalated = findEscalatedCapabilities(actor.capabilities, patch);
+  if (escalated.length > 0) {
+    throw new ForbiddenError(
+      `Cannot grant capabilities you do not hold: ${escalated.join(', ')}`,
+    );
+  }
+}
+
+function assertNoEffectiveEscalation(
+  actor: SeatSessionUser,
+  before: SeatCapabilities,
+  after: SeatCapabilities,
+): void {
+  const newlyGranted: NullableConfigurableCapabilitiesDto = {};
+  for (const { key } of CONFIGURABLE_CAPABILITIES) {
+    if (!before[key] && after[key]) {
+      newlyGranted[key] = true;
     }
+  }
+  assertNoEscalation(actor, newlyGranted);
+}
+
+function hasAnyOverrideFlag(overrides: NullableConfigurableCapabilitiesDto | undefined): boolean {
+  if (!overrides) return false;
+  return CONFIGURABLE_CAPABILITIES.some(({ key }) => typeof overrides[key] === 'boolean');
+}
+
+function mergeOverrides(
+  current: NullableConfigurableCapabilitiesDto | undefined,
+  patch: NullableConfigurableCapabilitiesDto,
+): NullableConfigurableCapabilitiesDto {
+  const merged: NullableConfigurableCapabilitiesDto = { ...(current ?? {}) };
+  for (const { key } of CONFIGURABLE_CAPABILITIES) {
+    if (patch[key] !== undefined) {
+      merged[key] = patch[key];
+    }
+  }
+  return merged;
+}
+
+function buildActiveSeatCodeByEmail(seats: OfficeSeatView[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const seat of seats) {
+    if (seat.isActive && !isImmutableTarget(seat)) {
+      map.set(seat.assignedEmail.toLowerCase(), seat.seatCode);
+    }
+  }
+  return map;
+}
+
+function assertCanMutateMemberIdentity(
+  actor: SeatSessionUser,
+  member: AdminMemberRecord,
+  seats: OfficeSeatView[],
+): void {
+  if (actor.tier === 'super_admin') return;
+  const memberEmail = member.email.trim().toLowerCase();
+  const actorEmail = actor.email.trim().toLowerCase();
+  if (memberEmail === actorEmail) {
+    throw new ForbiddenError('Cannot modify your own member role or permissions');
+  }
+  const linkedSeat = seats.find(
+    (seat) =>
+      seat.isActive &&
+      !isImmutableTarget(seat) &&
+      seat.assignedEmail.trim().toLowerCase() === memberEmail,
+  );
+  if (linkedSeat && !canActorManageTargetTier(actor.tier, linkedSeat.tier)) {
+    throw new ForbiddenError(
+      `Insufficient rank to manage member linked to "${linkedSeat.seatCode}" (${linkedSeat.tier})`,
+    );
   }
 }
 
@@ -118,6 +216,35 @@ function buildSeatOverrideView(
   };
 }
 
+function buildMemberAccessView(
+  member: AdminMemberRecord,
+  tierPolicy: TierPolicyView | undefined,
+  overrideRecord: MemberOverrideRecord | undefined,
+  lcConfig: LcConfig,
+  activeSeatCodeByEmail: Map<string, string>,
+): AdminMemberAccessView {
+  const overrides: NullableConfigurableCapabilitiesDto = overrideRecord?.overrides ?? {};
+  const effectiveCapabilities = resolveEffectiveCapabilities({
+    tier: member.roleTier,
+    tierPolicy,
+    seatOverride: overrides,
+    lcConfig,
+  });
+  return {
+    memberId: member.id,
+    fullName: member.fullName,
+    email: member.email,
+    orgUnitId: member.orgUnitId,
+    isActive: member.isActive,
+    roleTier: member.roleTier,
+    overrides,
+    effectiveCapabilities,
+    hasAdminAccess: hasAdminAccess(effectiveCapabilities),
+    linkedSeatCode: activeSeatCodeByEmail.get(member.email.toLowerCase()) ?? null,
+    updatedAt: overrideRecord?.updatedAt ?? member.updatedAt,
+  };
+}
+
 export class AdminService {
   constructor(
     private readonly repo: IAdminRepository,
@@ -126,7 +253,8 @@ export class AdminService {
 
   async listSeats(actor: SeatSessionUser | null): Promise<OfficeSeatView[]> {
     assertCanManageGovernance(actor, 'canManageSeats', 'read');
-    return this.repo.listSeats();
+    const seats = await this.repo.listSeats();
+    return seats.filter((seat) => !isImmutableTarget(seat));
   }
 
   async listOrgUnits(actor: SeatSessionUser | null): Promise<OrgUnit[]> {
@@ -141,10 +269,19 @@ export class AdminService {
     requestId = 'unknown',
   ): Promise<OfficeSeatView> {
     const validActor = assertCanManageGovernance(actor, 'canManageSeats', input.reason);
+    if (isImmutableTarget({ seatCode })) {
+      throw new ForbiddenError('Platform maintenance seat cannot be modified');
+    }
+
     const existing = await this.repo.findSeatByCode(seatCode);
     if (!existing) {
       throw new NotFoundError(`Official seat "${seatCode}" not found`);
     }
+    assertCanMutateTarget(validActor, {
+      tier: existing.tier,
+      seatCode: existing.seatCode,
+      label: existing.seatCode,
+    });
 
     if (existing.tier === 'eb_president' && input.isActive === false) {
       const activePresCount = await this.repo.countActivePresidents();
@@ -193,10 +330,19 @@ export class AdminService {
     requestId = 'unknown',
   ): Promise<OfficeSeatView> {
     const validActor = assertCanManageGovernance(actor, 'canManageSeats', input.reason);
+    if (isImmutableTarget({ seatCode })) {
+      throw new ForbiddenError('Platform maintenance seat cannot be modified');
+    }
+
     const existing = await this.repo.findSeatByCode(seatCode);
     if (!existing) {
       throw new NotFoundError(`Official seat "${seatCode}" not found`);
     }
+    assertCanMutateTarget(validActor, {
+      tier: existing.tier,
+      seatCode: existing.seatCode,
+      label: existing.seatCode,
+    });
 
     const normalizedUnits = [...new Set(input.allowedOrgUnits.map((u) => u.trim().toUpperCase()))];
     if (normalizedUnits.length === 0) {
@@ -376,28 +522,75 @@ export class AdminService {
   }
 
   async getPermissionsOverview(actor: SeatSessionUser | null): Promise<PermissionsOverviewResponse> {
-    assertCanManageGovernance(actor, 'canManageConfig', 'read');
-    const [lcConfig, tiers, seats, overrideRecords] = await Promise.all([
-      this.repo.getLcConfig(),
-      this.repo.listTierPolicies(),
-      this.repo.listSeats(),
-      this.repo.listSeatOverrides(),
-    ]);
+    assertCanManageGovernance(actor, 'canManagePermissions', 'read');
+    const [lcConfig, tiers, seats, seatOverrideRecords, members, memberOverrideRecords] =
+      await Promise.all([
+        this.repo.getLcConfig(),
+        this.repo.listTierPolicies(),
+        this.repo.listSeats(),
+        this.repo.listSeatOverrides(),
+        this.repo.listMembersWithAccess({}),
+        this.repo.listMemberOverrides(),
+      ]);
 
     const tierByCode = new Map(tiers.map((tier) => [tier.tier, tier]));
-    const overrideBySeat = new Map(overrideRecords.map((record) => [record.seatCode, record]));
+    const overrideBySeat = new Map(seatOverrideRecords.map((record) => [record.seatCode, record]));
+    const overrideByMember = new Map(
+      memberOverrideRecords.map((record) => [record.memberId, record]),
+    );
+
+    const visibleSeats = seats.filter((seat) => !isImmutableTarget(seat));
+    const seatViews = visibleSeats.map((seat) =>
+      buildSeatOverrideView(
+        seat,
+        tierByCode.get(seat.tier),
+        overrideBySeat.get(seat.seatCode),
+        lcConfig,
+      ),
+    );
+
+    const activeSeatCodeByEmail = buildActiveSeatCodeByEmail(visibleSeats);
+    const adminHolders: AdminHolderView[] = [];
+
+    for (let i = 0; i < visibleSeats.length; i += 1) {
+      const seat = visibleSeats[i]!;
+      const view = seatViews[i]!;
+      if (!seat.isActive || !hasAdminAccess(view.effectiveCapabilities)) continue;
+      adminHolders.push({
+        kind: 'SEAT',
+        id: seat.seatCode,
+        label: seat.title,
+        tier: seat.tier,
+        hasCustomOverride: hasAnyOverrideFlag(overrideBySeat.get(seat.seatCode)?.overrides),
+      });
+    }
+
+    for (const member of members) {
+      if (!member.isActive) continue;
+      // Dual-identity emails (active official seat + member row) count once under the official seat.
+      if (activeSeatCodeByEmail.has(member.email.toLowerCase())) continue;
+      const overrideRecord = overrideByMember.get(member.id);
+      const effectiveCapabilities = resolveEffectiveCapabilities({
+        tier: member.roleTier,
+        tierPolicy: tierByCode.get(member.roleTier),
+        seatOverride: overrideRecord?.overrides,
+        lcConfig,
+      });
+      if (!hasAdminAccess(effectiveCapabilities)) continue;
+      adminHolders.push({
+        kind: 'MEMBER',
+        id: member.id,
+        label: member.fullName,
+        tier: member.roleTier,
+        hasCustomOverride: hasAnyOverrideFlag(overrideRecord?.overrides),
+      });
+    }
 
     return {
       lcConfig,
       tiers,
-      seats: seats.map((seat) =>
-        buildSeatOverrideView(
-          seat,
-          tierByCode.get(seat.tier),
-          overrideBySeat.get(seat.seatCode),
-          lcConfig,
-        ),
-      ),
+      seats: seatViews,
+      adminHolders,
     };
   }
 
@@ -407,12 +600,13 @@ export class AdminService {
     actor: SeatSessionUser | null,
     requestId = 'unknown',
   ): Promise<TierPolicyView> {
-    const validActor = assertCanManageGovernance(actor, 'canManageConfig', input.reason);
-    const tier = assertVisibleTier(rawTier);
-
-    if (tier === 'eb_president') {
-      assertPresidentCapabilitiesNotDisabled(input);
+    const validActor = assertCanManageGovernance(actor, 'canManagePermissions', input.reason);
+    if (isImmutableTarget({ tier: rawTier })) {
+      throw new ForbiddenError('Platform maintenance tier cannot be modified');
     }
+    const tier = assertVisibleTier(rawTier);
+    assertCanMutateTarget(validActor, { tier, label: tier });
+    assertNoEscalation(validActor, input);
 
     const existing = await this.repo.findTierPolicy(tier);
     if (!existing) {
@@ -452,18 +646,21 @@ export class AdminService {
     actor: SeatSessionUser | null,
     requestId = 'unknown',
   ): Promise<SeatOverrideView> {
-    const validActor = assertCanManageGovernance(actor, 'canManageConfig', input.reason);
-    if (seatCode === SUPER_ADMIN_SEAT_CODE) {
-      throw new ValidationError('Platform maintenance capabilities cannot be overridden');
+    const validActor = assertCanManageGovernance(actor, 'canManagePermissions', input.reason);
+    if (isImmutableTarget({ seatCode })) {
+      throw new ForbiddenError('Platform maintenance seat cannot be modified');
     }
 
     const seat = await this.repo.findSeatByCode(seatCode);
     if (!seat) {
       throw new NotFoundError(`Official seat "${seatCode}" not found`);
     }
-    if (seat.tier === 'eb_president') {
-      assertPresidentCapabilitiesNotDisabled(input);
-    }
+    assertCanMutateTarget(validActor, {
+      tier: seat.tier,
+      seatCode: seat.seatCode,
+      label: seat.seatCode,
+    });
+    assertNoEscalation(validActor, input);
 
     const [currentOverride, tierPolicy, lcConfig] = await Promise.all([
       this.repo.findSeatOverride(seat.seatCode),
@@ -471,14 +668,20 @@ export class AdminService {
       this.repo.getLcConfig(),
     ]);
 
-    const mergedOverrides: NullableConfigurableCapabilitiesDto = {
-      ...(currentOverride?.overrides ?? {}),
-    };
-    for (const { key } of CONFIGURABLE_CAPABILITIES) {
-      if (input[key] !== undefined) {
-        mergedOverrides[key] = input[key];
-      }
-    }
+    const mergedOverrides = mergeOverrides(currentOverride?.overrides, input);
+    const beforeEffective = resolveEffectiveCapabilities({
+      tier: seat.tier,
+      tierPolicy,
+      seatOverride: currentOverride?.overrides,
+      lcConfig,
+    });
+    const afterEffective = resolveEffectiveCapabilities({
+      tier: seat.tier,
+      tierPolicy,
+      seatOverride: mergedOverrides,
+      lcConfig,
+    });
+    assertNoEffectiveEscalation(validActor, beforeEffective, afterEffective);
 
     const nowIso = this.clock().toISOString();
     const saved = await this.repo.upsertSeatOverrideAtomic({
@@ -509,13 +712,41 @@ export class AdminService {
     actor: SeatSessionUser | null,
     requestId = 'unknown',
   ): Promise<void> {
-    const validActor = assertCanManageGovernance(actor, 'canManageConfig', reason);
+    const validActor = assertCanManageGovernance(actor, 'canManagePermissions', reason);
+    if (isImmutableTarget({ seatCode })) {
+      throw new ForbiddenError('Platform maintenance seat cannot be modified');
+    }
+
     const seat = await this.repo.findSeatByCode(seatCode);
     if (!seat) {
       throw new NotFoundError(`Official seat "${seatCode}" not found`);
     }
+    assertCanMutateTarget(validActor, {
+      tier: seat.tier,
+      seatCode: seat.seatCode,
+      label: seat.seatCode,
+    });
 
-    const previous = await this.repo.findSeatOverride(seat.seatCode);
+    const [previous, tierPolicy, lcConfig] = await Promise.all([
+      this.repo.findSeatOverride(seat.seatCode),
+      this.repo.findTierPolicy(seat.tier),
+      this.repo.getLcConfig(),
+    ]);
+
+    const beforeEffective = resolveEffectiveCapabilities({
+      tier: seat.tier,
+      tierPolicy,
+      seatOverride: previous?.overrides,
+      lcConfig,
+    });
+    const afterEffective = resolveEffectiveCapabilities({
+      tier: seat.tier,
+      tierPolicy,
+      seatOverride: null,
+      lcConfig,
+    });
+    assertNoEffectiveEscalation(validActor, beforeEffective, afterEffective);
+
     const nowIso = this.clock().toISOString();
     await this.repo.deleteSeatOverrideAtomic({
       seatCode: seat.seatCode,
@@ -524,6 +755,225 @@ export class AdminService {
         targetId: seat.seatCode,
         actor: validActor,
         action: 'SEAT_OVERRIDE_RESET',
+        diff: {
+          before: previous?.overrides ?? null,
+          after: null,
+          reason: reason ?? null,
+        },
+        requestId,
+        createdAt: nowIso,
+      }),
+    });
+  }
+
+  async listMembersAccess(
+    query: AdminMembersQuery,
+    actor: SeatSessionUser | null,
+  ): Promise<AdminMemberAccessView[]> {
+    assertCanManageGovernance(actor, 'canManagePermissions', 'read');
+    const [members, memberOverrides, tiers, seats, lcConfig] = await Promise.all([
+      this.repo.listMembersWithAccess(query),
+      this.repo.listMemberOverrides(),
+      this.repo.listTierPolicies(),
+      this.repo.listSeats(),
+      this.repo.getLcConfig(),
+    ]);
+
+    const tierByCode = new Map(tiers.map((tier) => [tier.tier, tier]));
+    const overrideByMember = new Map(memberOverrides.map((record) => [record.memberId, record]));
+    const activeSeatCodeByEmail = buildActiveSeatCodeByEmail(seats);
+
+    return members.map((member) =>
+      buildMemberAccessView(
+        member,
+        tierByCode.get(member.roleTier),
+        overrideByMember.get(member.id),
+        lcConfig,
+        activeSeatCodeByEmail,
+      ),
+    );
+  }
+
+  async updateMemberRole(
+    memberId: string,
+    input: UpdateMemberRoleInput,
+    actor: SeatSessionUser | null,
+    requestId = 'unknown',
+  ): Promise<AdminMemberAccessView> {
+    const validActor = assertCanManageGovernance(actor, 'canManagePermissions', input.reason);
+    const member = await this.repo.findMemberAccessById(memberId);
+    if (!member) {
+      throw new NotFoundError(`Member "${memberId}" not found`);
+    }
+
+    const [currentOverride, currentTierPolicy, nextTierPolicy, lcConfig, seats] = await Promise.all(
+      [
+        this.repo.findMemberOverride(member.id),
+        this.repo.findTierPolicy(member.roleTier),
+        this.repo.findTierPolicy(input.roleTier),
+        this.repo.getLcConfig(),
+        this.repo.listSeats(),
+      ],
+    );
+    assertCanMutateMemberIdentity(validActor, member, seats);
+    if (!canActorChangeMemberRole(validActor.tier, member.roleTier, input.roleTier)) {
+      throw new ForbiddenError(
+        `Insufficient rank to change member role from "${member.roleTier}" to "${input.roleTier}"`,
+      );
+    }
+
+    const beforeEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy: currentTierPolicy,
+      seatOverride: currentOverride?.overrides,
+      lcConfig,
+    });
+    const afterEffective = resolveEffectiveCapabilities({
+      tier: input.roleTier,
+      tierPolicy: nextTierPolicy,
+      seatOverride: currentOverride?.overrides,
+      lcConfig,
+    });
+    assertNoEffectiveEscalation(validActor, beforeEffective, afterEffective);
+
+    const nowIso = this.clock().toISOString();
+    const updated = await this.repo.updateMemberRoleAtomic({
+      memberId: member.id,
+      roleTier: input.roleTier,
+      updatedAt: nowIso,
+      audit: buildAuditEntry({
+        targetType: 'MEMBER_ROLE',
+        targetId: member.id,
+        actor: validActor,
+        action: 'MEMBER_ROLE_UPDATED',
+        diff: {
+          before: member.roleTier,
+          after: input.roleTier,
+          reason: input.reason ?? null,
+        },
+        requestId,
+        createdAt: nowIso,
+      }),
+    });
+
+    return buildMemberAccessView(
+      updated,
+      nextTierPolicy ?? undefined,
+      currentOverride ?? undefined,
+      lcConfig,
+      buildActiveSeatCodeByEmail(seats),
+    );
+  }
+
+  async updateMemberOverride(
+    memberId: string,
+    input: UpdateMemberOverrideInput,
+    actor: SeatSessionUser | null,
+    requestId = 'unknown',
+  ): Promise<AdminMemberAccessView> {
+    const validActor = assertCanManageGovernance(actor, 'canManagePermissions', input.reason);
+    const member = await this.repo.findMemberAccessById(memberId);
+    if (!member) {
+      throw new NotFoundError(`Member "${memberId}" not found`);
+    }
+
+    const [currentOverride, tierPolicy, lcConfig, seats] = await Promise.all([
+      this.repo.findMemberOverride(member.id),
+      this.repo.findTierPolicy(member.roleTier),
+      this.repo.getLcConfig(),
+      this.repo.listSeats(),
+    ]);
+    assertCanMutateMemberIdentity(validActor, member, seats);
+    assertCanMutateTarget(validActor, { tier: member.roleTier, label: member.fullName });
+    assertNoEscalation(validActor, input);
+
+    const mergedOverrides = mergeOverrides(currentOverride?.overrides, input);
+    const beforeEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy,
+      seatOverride: currentOverride?.overrides,
+      lcConfig,
+    });
+    const afterEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy,
+      seatOverride: mergedOverrides,
+      lcConfig,
+    });
+    assertNoEffectiveEscalation(validActor, beforeEffective, afterEffective);
+
+    const nowIso = this.clock().toISOString();
+    const saved = await this.repo.upsertMemberOverrideAtomic({
+      memberId: member.id,
+      overrides: mergedOverrides,
+      updatedAt: nowIso,
+      audit: buildAuditEntry({
+        targetType: 'MEMBER_OVERRIDE',
+        targetId: member.id,
+        actor: validActor,
+        action: 'MEMBER_OVERRIDE_UPDATED',
+        diff: {
+          before: currentOverride?.overrides ?? null,
+          after: mergedOverrides,
+          reason: input.reason ?? null,
+        },
+        requestId,
+        createdAt: nowIso,
+      }),
+    });
+
+    return buildMemberAccessView(
+      member,
+      tierPolicy ?? undefined,
+      saved,
+      lcConfig,
+      buildActiveSeatCodeByEmail(seats),
+    );
+  }
+
+  async resetMemberOverride(
+    memberId: string,
+    reason: string | undefined,
+    actor: SeatSessionUser | null,
+    requestId = 'unknown',
+  ): Promise<void> {
+    const validActor = assertCanManageGovernance(actor, 'canManagePermissions', reason);
+    const member = await this.repo.findMemberAccessById(memberId);
+    if (!member) {
+      throw new NotFoundError(`Member "${memberId}" not found`);
+    }
+
+    const [previous, tierPolicy, lcConfig, seats] = await Promise.all([
+      this.repo.findMemberOverride(member.id),
+      this.repo.findTierPolicy(member.roleTier),
+      this.repo.getLcConfig(),
+      this.repo.listSeats(),
+    ]);
+    assertCanMutateMemberIdentity(validActor, member, seats);
+    assertCanMutateTarget(validActor, { tier: member.roleTier, label: member.fullName });
+
+    const beforeEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy,
+      seatOverride: previous?.overrides,
+      lcConfig,
+    });
+    const afterEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy,
+      seatOverride: null,
+      lcConfig,
+    });
+    assertNoEffectiveEscalation(validActor, beforeEffective, afterEffective);
+
+    const nowIso = this.clock().toISOString();
+    await this.repo.deleteMemberOverrideAtomic({
+      memberId: member.id,
+      audit: buildAuditEntry({
+        targetType: 'MEMBER_OVERRIDE',
+        targetId: member.id,
+        actor: validActor,
+        action: 'MEMBER_OVERRIDE_RESET',
         diff: {
           before: previous?.overrides ?? null,
           after: null,

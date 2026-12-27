@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Languages, RefreshCw } from 'lucide-react';
+import { Download, Languages, RefreshCw } from 'lucide-react';
 import type { IngestAnalyzeResponse, ScoringMemberView } from '@shared/types';
 import { useToast } from '../../../app/providers';
 import { useSession } from '../../../core/auth/useSession';
@@ -20,6 +20,12 @@ const LazySmartIngestWorkbench = lazy(() =>
   })),
 );
 
+const LazyScoringExportModal = lazy(() =>
+  import('../components/ScoringExportModal').then((m) => ({
+    default: m.ScoringExportModal,
+  })),
+);
+
 export function ScoringRegistryView() {
   const { user } = useSession();
   const { pushToast } = useToast();
@@ -27,6 +33,9 @@ export function ScoringRegistryView() {
   const userId = user?.id ?? 'anon';
   const workbenchRef = useRef<HTMLElement>(null);
   const [externalAnalysis, setExternalAnalysis] = useState<IngestAnalyzeResponse | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [hasExportOpened, setHasExportOpened] = useState(false);
+  const [exportOrigin, setExportOrigin] = useState<HTMLElement | null>(null);
 
   const registryQuery = useQuery({
     queryKey: scoringKeys.registry(userId),
@@ -94,6 +103,18 @@ export function ScoringRegistryView() {
             <Button
               variant="secondary"
               size="sm"
+              onClick={(e) => {
+                setExportOrigin(e.currentTarget);
+                setHasExportOpened(true);
+                setExportOpen(true);
+              }}
+            >
+              <Download className="h-4 w-4" />
+              Export Data
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={aliasAuditMutation.isPending}
               onClick={() => aliasAuditMutation.mutate()}
             >
@@ -136,6 +157,16 @@ export function ScoringRegistryView() {
         isLoading={registryQuery.isLoading}
         onSelectMember={handleSelectMember}
       />
+
+      {(exportOpen || hasExportOpened) && (
+        <Suspense fallback={null}>
+          <LazyScoringExportModal
+            open={exportOpen}
+            onClose={() => setExportOpen(false)}
+            originElement={exportOrigin}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

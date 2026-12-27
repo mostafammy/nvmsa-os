@@ -1,8 +1,17 @@
 import { z } from 'zod';
-import { ACCENT_TOKENS, SEAT_BRANCHES, SEAT_TIERS, VISIBLE_SEAT_TIERS } from '../constants';
+import {
+  ACCENT_TOKENS,
+  MEMBER_ROLE_TIERS,
+  OFFICIAL_SEAT_TIERS,
+  SEAT_BRANCHES,
+  SEAT_TIERS,
+  VISIBLE_SEAT_TIERS,
+} from '../constants';
 
 export const SeatTierSchema = z.enum(SEAT_TIERS);
 export const VisibleSeatTierSchema = z.enum(VISIBLE_SEAT_TIERS);
+export const OfficialSeatTierSchema = z.enum(OFFICIAL_SEAT_TIERS);
+export const MemberRoleTierSchema = z.enum(MEMBER_ROLE_TIERS);
 export const SeatBranchSchema = z.enum(SEAT_BRANCHES);
 export const OrgUnitKindSchema = z.enum(['COMMITTEE', 'DIVISION', 'BOARD']);
 export const AccentTokenSchema = z.enum(ACCENT_TOKENS);
@@ -12,6 +21,7 @@ export const SeatCapabilitiesSchema = z.object({
   canBookAnyUnit: z.boolean(),
   canMutateAnySlot: z.boolean(),
   canBackfillPastDates: z.boolean(),
+  canManagePermissions: z.boolean(),
   canManageSeats: z.boolean(),
   canManageOrgUnits: z.boolean(),
   canManageConfig: z.boolean(),
@@ -42,7 +52,7 @@ export const OfficeSeatViewSchema = z.object({
   seatCode: z.string().min(1),
   branch: SeatBranchSchema,
   title: z.string().min(1),
-  tier: VisibleSeatTierSchema,
+  tier: OfficialSeatTierSchema,
   assignedEmail: z.string().email(),
   isActive: z.boolean(),
   allowedOrgUnits: z.array(z.string().min(1)),

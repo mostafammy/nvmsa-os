@@ -9,10 +9,10 @@ INSERT OR IGNORE INTO org_units (id, code, name, kind, accent_token, is_active, 
   ('SCORA', 'SCORA', 'Standing Committee on Sexual & Reproductive Health and Rights', 'COMMITTEE', 'red', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
   ('SCOPE', 'SCOPE', 'Standing Committee on Professional Exchange', 'COMMITTEE', 'sky', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
   ('SCORE', 'SCORE', 'Standing Committee on Research Exchange', 'COMMITTEE', 'blue', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('CBSDD', 'CBSDD', 'Capacity Building Support Division', 'DIVISION', 'amber', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('PSDD', 'PSDD', 'Project Support Division', 'DIVISION', 'violet', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('PNSDD', 'PNSDD', 'Publication & New Technology Support Division', 'DIVISION', 'teal', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
-  ('RSDD', 'RSDD', 'Research Support Division', 'DIVISION', 'emerald', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('CBSD', 'CBSD', 'Capacity Building Support Division', 'DIVISION', 'amber', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('PSD', 'PSD', 'Project Support Division', 'DIVISION', 'violet', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('PNSD', 'PNSD', 'Publication & New Technology Support Division', 'DIVISION', 'teal', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+  ('RSD', 'RSD', 'Research Support Division', 'DIVISION', 'emerald', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
   ('EB', 'EB', 'Executive Board', 'BOARD', 'indigo', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
 
 -- 13 Visible Official Seats (trimmed lowercase Gmail allowlist)
@@ -43,7 +43,7 @@ INSERT OR IGNORE INTO seat_allowed_units (seat_code, org_unit_id) VALUES
   ('LORA', 'SCORA'),
   ('LEO & LORE', 'SCOPE'),
   ('LEO & LORE', 'SCORE'),
-  ('CBSDD', 'CBSDD'),
-  ('PSDD', 'PSDD'),
-  ('PNSDD', 'PNSDD'),
-  ('RSDD', 'RSDD');
+  ('CBSDD', 'CBSD'),
+  ('PSDD', 'PSD'),
+  ('PNSDD', 'PNSD'),
+  ('RSDD', 'RSD');

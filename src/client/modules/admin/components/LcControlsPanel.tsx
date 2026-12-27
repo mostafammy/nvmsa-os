@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Lock, SlidersHorizontal, Unlock } from 'lucide-react';
+import { Award, Lock, SlidersHorizontal, Unlock } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
+import type { ScoringAggregationMode } from '@shared/constants';
 import type { LcConfig, UpdateLcConfigInput } from '@shared/types';
 import { MOTION_EASE } from '../../../core/motion/tokens';
 import { Badge } from '../../../ui/Badge';
@@ -10,6 +11,7 @@ import { ActiveToggle } from './ActiveToggle';
 interface LcControlsPanelProps {
   config: LcConfig;
   requiresReason: boolean;
+  sharedReason?: string;
   isBusy: boolean;
   overrideExceptionCount: number;
   onSave: (payload: UpdateLcConfigInput) => Promise<void>;
@@ -18,6 +20,7 @@ interface LcControlsPanelProps {
 export function LcControlsPanel({
   config,
   requiresReason,
+  sharedReason = '',
   isBusy,
   overrideExceptionCount,
   onSave,
@@ -31,6 +34,13 @@ export function LcControlsPanel({
     config.maxAdvanceBookingDays !== null ? String(config.maxAdvanceBookingDays) : '',
   );
   const [relocationsEnabled, setRelocationsEnabled] = useState(config.relocationsEnabled);
+  const [scoringSubmissionsEnabled, setScoringSubmissionsEnabled] = useState(
+    config.scoringSubmissionsEnabled,
+  );
+  const [scoringAggregationMode, setScoringAggregationMode] = useState<ScoringAggregationMode>(
+    config.scoringAggregationMode,
+  );
+  const [activeScoringPeriod, setActiveScoringPeriod] = useState(config.activeScoringPeriod);
   const [clearBookingOverrides, setClearBookingOverrides] = useState(false);
   const [reason, setReason] = useState('');
 
@@ -42,33 +52,42 @@ export function LcControlsPanel({
       config.maxAdvanceBookingDays !== null ? String(config.maxAdvanceBookingDays) : '',
     );
     setRelocationsEnabled(config.relocationsEnabled);
+    setScoringSubmissionsEnabled(config.scoringSubmissionsEnabled);
+    setScoringAggregationMode(config.scoringAggregationMode);
+    setActiveScoringPeriod(config.activeScoringPeriod);
     setClearBookingOverrides(false);
   }, [config]);
 
   const parsedAdvanceDays = maxAdvanceDays.trim() === '' ? null : Number(maxAdvanceDays);
   const normalizedNotice = bookingFreezeNotice.trim() || null;
+  const normalizedPeriod = activeScoringPeriod.trim();
+  const effectiveReason = reason.trim() || sharedReason.trim();
+  const missingReason = requiresReason && effectiveReason.length < 3;
 
   const dirty =
     officerBookingEnabled !== config.officerBookingEnabled ||
     pnsddFollowsOfficerFreeze !== config.pnsddFollowsOfficerFreeze ||
     normalizedNotice !== (config.bookingFreezeNotice ?? null) ||
     parsedAdvanceDays !== config.maxAdvanceBookingDays ||
-    relocationsEnabled !== config.relocationsEnabled;
+    relocationsEnabled !== config.relocationsEnabled ||
+    scoringSubmissionsEnabled !== config.scoringSubmissionsEnabled ||
+    scoringAggregationMode !== config.scoringAggregationMode ||
+    normalizedPeriod !== config.activeScoringPeriod;
 
   const handleQuickFreezeToggle = async () => {
     const nextEnabled = !config.officerBookingEnabled;
-    if (requiresReason && reason.trim().length < 3) return;
+    if (missingReason) return;
     await onSave({
       officerBookingEnabled: nextEnabled,
-      ...(!nextEnabled && overrideExceptionCount > 0 ? { clearBookingOverrides } : {}),
-      ...(reason.trim() ? { reason: reason.trim() } : {}),
+      ...(!nextEnabled && clearBookingOverrides ? { clearBookingOverrides: true } : {}),
+      ...(effectiveReason ? { reason: effectiveReason } : {}),
     });
     setReason('');
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!dirty) return;
+    if (!dirty || missingReason || normalizedPeriod.length < 2) return;
     await onSave({
       ...(officerBookingEnabled !== config.officerBookingEnabled ? { officerBookingEnabled } : {}),
       ...(pnsddFollowsOfficerFreeze !== config.pnsddFollowsOfficerFreeze
@@ -81,8 +100,17 @@ export function LcControlsPanel({
         ? { maxAdvanceBookingDays: parsedAdvanceDays }
         : {}),
       ...(relocationsEnabled !== config.relocationsEnabled ? { relocationsEnabled } : {}),
-      ...(!officerBookingEnabled && overrideExceptionCount > 0 ? { clearBookingOverrides } : {}),
-      ...(reason.trim() ? { reason: reason.trim() } : {}),
+      ...(scoringSubmissionsEnabled !== config.scoringSubmissionsEnabled
+        ? { scoringSubmissionsEnabled }
+        : {}),
+      ...(scoringAggregationMode !== config.scoringAggregationMode
+        ? { scoringAggregationMode }
+        : {}),
+      ...(normalizedPeriod !== config.activeScoringPeriod
+        ? { activeScoringPeriod: normalizedPeriod }
+        : {}),
+      ...(!officerBookingEnabled && clearBookingOverrides ? { clearBookingOverrides: true } : {}),
+      ...(effectiveReason ? { reason: effectiveReason } : {}),
     });
     setReason('');
   };
@@ -109,6 +137,7 @@ export function LcControlsPanel({
                   exit={{ opacity: 0, scale: 0.72 }}
                   transition={{ duration: 0.16, ease: MOTION_EASE.ui }}
                   className="inline-flex"
+                  aria-hidden="true"
                 >
                   <Unlock className="h-4 w-4 text-emerald-200" />
                 </m.span>
@@ -120,6 +149,7 @@ export function LcControlsPanel({
                   exit={{ opacity: 0, scale: 0.72 }}
                   transition={{ duration: 0.16, ease: MOTION_EASE.ui }}
                   className="inline-flex"
+                  aria-hidden="true"
                 >
                   <Lock className="h-4 w-4 text-amber-300" />
                 </m.span>
@@ -153,8 +183,9 @@ export function LcControlsPanel({
               : 'Committee and Division officers are blocked from creating new bookings; Executive Board members remain unrestricted.'}
           </p>
           {overrideExceptionCount > 0 && (
-            <p className="text-[12px] text-brand-text">
-              {overrideExceptionCount} seat{overrideExceptionCount > 1 ? 's' : ''} currently carry an explicit booking override.
+            <p className="text-[12px] text-brand-text tabular-nums">
+              {overrideExceptionCount} seat{overrideExceptionCount > 1 ? 's' : ''} currently carry
+              an explicit booking override.
             </p>
           )}
         </div>
@@ -163,116 +194,213 @@ export function LcControlsPanel({
           type="button"
           variant={config.officerBookingEnabled ? 'secondary' : 'primary'}
           size="sm"
-          disabled={isBusy || (requiresReason && reason.trim().length < 3)}
+          disabled={isBusy || missingReason}
+          title={missingReason ? 'Enter a System Audit Reason (3+ chars) above first.' : undefined}
           onClick={() => void handleQuickFreezeToggle()}
         >
           {config.officerBookingEnabled ? 'Restrict to EB Only' : 'Restore Officer Access'}
         </Button>
       </m.div>
 
-      <form onSubmit={handleSubmit} className="panel space-y-4 p-4 sm:p-5">
-        <div className="flex items-center gap-2 text-[15px] font-medium text-ink">
-          <SlidersHorizontal className="h-4 w-4 text-brand-text" />
-          <span>LC Operational Policies</span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
-            <div>
-              <p className="text-[13px] font-medium text-ink">Allow Officer Booking</p>
-              <p className="text-[12px] text-muted">Master switch for `officer_sc` and `officer_sd`</p>
-            </div>
-            <ActiveToggle
-              checked={officerBookingEnabled}
-              onChange={setOfficerBookingEnabled}
-              label="Allow officer booking"
-              text=""
-            />
+      <form onSubmit={handleSubmit} className="panel space-y-5 p-4 sm:p-5">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 text-[15px] font-medium text-ink">
+            <SlidersHorizontal className="h-4 w-4 text-brand-text" aria-hidden="true" />
+            <span>Content Calendar Policies</span>
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
-            <div>
-              <p className="text-[13px] font-medium text-ink">Include PNSDD in Freeze</p>
-              <p className="text-[12px] text-muted">Also block Calendar Ops Lead when officers are frozen</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
+              <div>
+                <p className="text-[13px] font-medium text-ink">Allow Officer Booking</p>
+                <p className="text-[12px] text-muted">
+                  Master switch for <span className="font-mono">officer_sc</span> and{' '}
+                  <span className="font-mono">officer_sd</span>
+                </p>
+              </div>
+              <ActiveToggle
+                checked={officerBookingEnabled}
+                onChange={setOfficerBookingEnabled}
+                label="Allow officer booking"
+                text=""
+              />
             </div>
-            <ActiveToggle
-              checked={pnsddFollowsOfficerFreeze}
-              onChange={setPnsddFollowsOfficerFreeze}
-              label="Include PNSDD in officer freeze"
-              text=""
-            />
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
+              <div>
+                <p className="text-[13px] font-medium text-ink">Include PNSDD in Freeze</p>
+                <p className="text-[12px] text-muted">
+                  Also block Calendar Ops Lead when officers are frozen
+                </p>
+              </div>
+              <ActiveToggle
+                checked={pnsddFollowsOfficerFreeze}
+                onChange={setPnsddFollowsOfficerFreeze}
+                label="Include PNSDD in officer freeze"
+                text=""
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
+              <div>
+                <p className="text-[13px] font-medium text-ink">Allow Slot Relocations</p>
+                <p className="text-[12px] text-muted">
+                  Let seat holders queue and move existing slots
+                </p>
+              </div>
+              <ActiveToggle
+                checked={relocationsEnabled}
+                onChange={setRelocationsEnabled}
+                label="Allow slot relocations"
+                text=""
+              />
+            </div>
+
+            <div className="rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
+              <label htmlFor="lc-advance-days" className="block text-[13px] font-medium text-ink">
+                Max Advance Booking Days
+              </label>
+              <input
+                id="lc-advance-days"
+                type="number"
+                min={1}
+                max={365}
+                placeholder="Unlimited"
+                value={maxAdvanceDays}
+                onChange={(e) => setMaxAdvanceDays(e.target.value)}
+                className="field mt-1.5"
+              />
+            </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
-            <div>
-              <p className="text-[13px] font-medium text-ink">Allow Slot Relocations</p>
-              <p className="text-[12px] text-muted">Let seat holders queue and move existing slots</p>
-            </div>
-            <ActiveToggle
-              checked={relocationsEnabled}
-              onChange={setRelocationsEnabled}
-              label="Allow slot relocations"
-              text=""
-            />
-          </div>
-
-          <div className="rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
-            <label htmlFor="lc-advance-days" className="block text-[13px] font-medium text-ink">
-              Max Advance Booking Days
+          <div>
+            <label htmlFor="lc-freeze-notice" className="field-label">
+              Calendar Freeze / Policy Notice Banner (optional)
             </label>
             <input
-              id="lc-advance-days"
-              type="number"
-              min={1}
-              max={365}
-              placeholder="Unlimited"
-              value={maxAdvanceDays}
-              onChange={(e) => setMaxAdvanceDays(e.target.value)}
-              className="field mt-1.5"
+              id="lc-freeze-notice"
+              type="text"
+              maxLength={280}
+              placeholder="e.g. Booking is restricted to EB members during campaign freeze."
+              value={bookingFreezeNotice}
+              onChange={(e) => setBookingFreezeNotice(e.target.value)}
+              className="field"
             />
           </div>
         </div>
 
-        <div>
-          <label htmlFor="lc-freeze-notice" className="field-label">
-            Calendar Freeze / Policy Notice Banner (optional)
-          </label>
-          <input
-            id="lc-freeze-notice"
-            type="text"
-            maxLength={280}
-            placeholder="e.g. Booking is restricted to EB members during campaign freeze."
-            value={bookingFreezeNotice}
-            onChange={(e) => setBookingFreezeNotice(e.target.value)}
-            className="field"
-          />
+        <div className="space-y-3 border-t border-line pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[15px] font-medium text-ink">
+              <Award className="h-4 w-4 text-brand-text" aria-hidden="true" />
+              <span>Scoring Engine Policies</span>
+            </div>
+            <Badge
+              className={
+                scoringSubmissionsEnabled
+                  ? 'border-emerald-400/35 bg-emerald-500/20 text-emerald-200'
+                  : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+              }
+            >
+              {scoringSubmissionsEnabled ? 'Submissions Open' : 'Submissions Paused'}
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5 sm:col-span-2">
+              <div>
+                <p className="text-[13px] font-medium text-ink">Allow Scoring Batch Submissions</p>
+                <p className="text-[12px] text-muted">
+                  Controls whether officers can submit new event batches to the approval queue.
+                </p>
+              </div>
+              <ActiveToggle
+                checked={scoringSubmissionsEnabled}
+                onChange={setScoringSubmissionsEnabled}
+                label="Allow scoring batch submissions"
+                text=""
+              />
+            </div>
+
+            <div className="rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
+              <label
+                htmlFor="lc-scoring-mode"
+                className="block text-[13px] font-medium text-ink"
+              >
+                Leaderboard Aggregation Mode
+              </label>
+              <select
+                id="lc-scoring-mode"
+                value={scoringAggregationMode}
+                onChange={(e) =>
+                  setScoringAggregationMode(e.target.value as ScoringAggregationMode)
+                }
+                className="field mt-1.5"
+              >
+                <option value="RAW_ACCUMULATIVE">Raw Accumulative</option>
+                <option value="WEIGHTED_PILLAR">Weighted Pillar</option>
+              </select>
+            </div>
+
+            <div className="rounded-xl border border-line bg-sunken/70 px-3.5 py-2.5">
+              <label
+                htmlFor="lc-scoring-period"
+                className="block text-[13px] font-medium text-ink"
+              >
+                Active Scoring Period
+              </label>
+              <input
+                id="lc-scoring-period"
+                type="text"
+                required
+                minLength={2}
+                maxLength={32}
+                placeholder="e.g. TERM-26-27"
+                value={activeScoringPeriod}
+                onChange={(e) => setActiveScoringPeriod(e.target.value)}
+                className="field mt-1.5 font-mono"
+              />
+            </div>
+          </div>
         </div>
 
-        {!officerBookingEnabled && overrideExceptionCount > 0 && (
-          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-amber-200">
+        {!officerBookingEnabled && (
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3.5 py-2.5 text-[13px] text-amber-200">
             <input
               type="checkbox"
               checked={clearBookingOverrides}
               onChange={(e) => setClearBookingOverrides(e.target.checked)}
-              className="h-4 w-4 rounded border-line bg-sunken"
+              className="h-4 w-4 shrink-0 rounded border-line bg-sunken"
             />
-            <span>Clear all per-seat `Book Spots` exceptions when saving freeze</span>
+            <span>
+              Clear all per-seat &amp; per-member Book Spots exceptions when saving freeze
+              {overrideExceptionCount > 0 ? ` (${overrideExceptionCount} seat override${overrideExceptionCount > 1 ? 's' : ''})` : ''}
+            </span>
           </label>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {requiresReason && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line pt-4">
+          {requiresReason && sharedReason.trim().length < 3 ? (
             <input
               type="text"
               minLength={3}
               maxLength={280}
-              placeholder="Audit reason (required for System)..."
+              aria-label="Audit reason for LC policy update"
+              placeholder="Audit reason (or set above)..."
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               className="field flex-1"
             />
+          ) : (
+            <span className="text-[12px] text-muted">
+              {dirty ? 'Unsaved policy changes ready to apply.' : 'All operational policies are up to date.'}
+            </span>
           )}
-          <Button type="submit" size="sm" disabled={!dirty || isBusy || (requiresReason && reason.trim().length < 3)}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!dirty || isBusy || missingReason || normalizedPeriod.length < 2}
+          >
             Save LC Policies
           </Button>
         </div>

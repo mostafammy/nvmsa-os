@@ -15,13 +15,16 @@ import type {
 } from './types';
 
 export const ORG_UNIT_ALIASES: Readonly<Record<string, string>> = {
-  RSD: 'RSDD',
-  CBSD: 'CBSDD',
-  PNSD: 'PNSDD',
-  HCD: 'HCDD',
-  PSD: 'PSDD',
-  FMD: 'FMDD',
-  PR: 'PRDD',
+  RSDD: 'RSD',
+  CBSDD: 'CBSD',
+  CBDD: 'CBSD',
+  CB: 'CBSD',
+  PNSDD: 'PNSD',
+  PUBS: 'PNSD',
+  PSDD: 'PSD',
+  HCDD: 'HCD',
+  FMDD: 'FMD',
+  PRDD: 'PR',
   LGA: 'EB',
 };
 
@@ -32,10 +35,10 @@ const KNOWN_ORG_UNIT_TOKENS = new Set<string>([
   'SCORA',
   'SCOPE',
   'SCORE',
-  'CBSDD',
-  'PSDD',
-  'PNSDD',
-  'RSDD',
+  'CBSD',
+  'PSD',
+  'PNSD',
+  'RSD',
   'EB',
   ...Object.keys(ORG_UNIT_ALIASES),
 ]);

@@ -39,13 +39,13 @@ const mk = (
 
 const DIR: ScoringMemberView[] = [
   mk('NVMSA-001', 'Mahmoud Yasser Elgamal', 'SCOME'),
-  mk('NVMSA-002', 'Basmala Tarek Adel', 'RSDD'),
-  mk('NVMSA-003', 'Abdelrahman Saad Mohamed', 'CBSDD'),
-  mk('NVMSA-004', 'Kareem Ashraf Khalil', 'RSDD'),
+  mk('NVMSA-002', 'Basmala Tarek Adel', 'RSD'),
+  mk('NVMSA-003', 'Abdelrahman Saad Mohamed', 'CBSD'),
+  mk('NVMSA-004', 'Kareem Ashraf Khalil', 'RSD'),
   mk('NVMSA-005', 'Mariam Khaled Saad', 'SCOME'),
   mk('NVMSA-006', 'Mariam Adel Nassar', 'SCOPH'),
   // Hard nickname not present in aliases or lexicon — perfect Layer 3 candidate
-  mk('NVMSA-007', 'Abdelaziz Tamer Fouad', 'PSDD'),
+  mk('NVMSA-007', 'Abdelaziz Tamer Fouad', 'PSD'),
   ...Array.from({ length: 20 }, (_, i) =>
     mk(`NVMSA-X${i}`, `Extra${i} Member${i}`, 'SCOME'),
   ),
@@ -218,8 +218,8 @@ describe('MemberResolutionPipeline (Layer 3 selective AI fallback + confidence g
         {
           queryIndex: 0,
           query: 'Zizo Tamer',
-          orgUnitHint: 'PSDD',
-          candidates: [{ id: 'NVMSA-007', fullName: 'Abdelaziz Tamer Fouad', orgUnitId: 'PSDD' }],
+          orgUnitHint: 'PSD',
+          candidates: [{ id: 'NVMSA-007', fullName: 'Abdelaziz Tamer Fouad', orgUnitId: 'PSD' }],
         },
       ],
       new AbortController().signal,
@@ -264,11 +264,11 @@ describe('MemberResolutionPipeline (Layer 3 selective AI fallback + confidence g
       email: 'secgen@nvmsa.org',
       seatCode: 'SecGen',
       seatTitle: 'Secretary General',
-      tier: 'eb',
+      tier: 'eb_secgen',
       allowedOrgUnits: ['EB'],
       defaultOrgUnitId: 'EB',
       capabilities: {
-        ...getCapabilitiesForTier('eb'),
+        ...getCapabilitiesForTier('eb_secgen'),
         canManageScoringRegistry: true,
       },
     };

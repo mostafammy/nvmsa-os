@@ -1,10 +1,12 @@
 import type {
   LedgerEntryType,
   MembershipStatus,
+  OfficialSeatTier,
   ParticipationLevel,
   ReviewStatus,
   ScoreModifier,
   ScoringPillar,
+  SeatCapabilities,
 } from '@shared/constants';
 import type {
   LcConfigPublic,
@@ -178,6 +180,11 @@ export interface IScoringRuleRepository {
   findRulesByIds(ids: readonly string[]): Promise<ScoringRuleRow[]>;
 }
 
+export interface MemberSecurityContext {
+  readonly activeSeatTier: OfficialSeatTier | null;
+  readonly effectiveCapabilities: SeatCapabilities;
+}
+
 export interface IMemberRegistryRepository {
   listMembers(params: {
     q?: string;
@@ -188,10 +195,12 @@ export interface IMemberRegistryRepository {
   findMemberById(id: string): Promise<ScoringMemberRow | null>;
   findMembersByIds(ids: readonly string[]): Promise<ScoringMemberRow[]>;
   findMemberByEmail(email: string): Promise<ScoringMemberRow | null>;
+  getMemberSecurityContext(memberId: string): Promise<MemberSecurityContext | null>;
   upsertMembersAtomic(
     rows: readonly UpsertMemberRecord[],
     audit: ScoringAuditLogRow,
     idempotency?: IdempotencyRecordInput,
+    revokeSessionsForEmails?: readonly string[],
   ): Promise<{ created: number; updated: number }>;
   updateMemberAtomic(
     id: string,
@@ -207,6 +216,7 @@ export interface IMemberRegistryRepository {
       updatedAt: string;
     }>,
     audit: ScoringAuditLogRow,
+    revokeSessionsForEmail?: string,
   ): Promise<ScoringMemberRow>;
 }
 
@@ -230,6 +240,7 @@ export interface IScoringWriteRepository extends IIdempotencyStore {
     nowIso: string,
     audit: ScoringAuditLogRow,
   ): Promise<ReconcileSummariesResult>;
+  insertAuditLog(audit: ScoringAuditLogRow): Promise<void>;
 }
 
 export interface IScoringReadRepository {
@@ -253,6 +264,11 @@ export interface IScoringReadRepository {
   listPendingClaims(period?: string): Promise<EnrichedMemberLedgerRow[]>;
   listApprovedEntriesForPeriod(period: string): Promise<EnrichedMemberLedgerRow[]>;
   listFullLedgerForPeriod(period: string): Promise<EnrichedMemberLedgerRow[]>;
+  listExportPeriods(): Promise<string[]>;
+  listAllRules(): Promise<ScoringRuleRow[]>;
+  listEventsForExport(period?: string): Promise<ScoringEventRow[]>;
+  listSummariesForExport(period?: string): Promise<MemberScoreSummaryRow[]>;
+  listFullLedgerForExport(period?: string): Promise<EnrichedMemberLedgerRow[]>;
   listExistingStreakMilestoneKeys(period: string): Promise<ReadonlySet<string>>;
   getMemberSummary(
     memberId: string,

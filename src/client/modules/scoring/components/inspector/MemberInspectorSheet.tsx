@@ -75,6 +75,7 @@ interface MemberInspectorBodyProps {
   approvedEntryCount: number;
   aggregationMode?: ScoringAggregationMode;
   fallbackTotals: Pick<PillarTotalsView, 'repPointsX100' | 'mgrPointsX100' | 'corePointsX100'>;
+  hasPillarSeed: boolean;
   isLoadingOverview: boolean;
   isErrorOverview: boolean;
   errorOverview?: unknown;
@@ -104,6 +105,7 @@ function MemberInspectorBody({
   approvedEntryCount,
   aggregationMode,
   fallbackTotals,
+  hasPillarSeed,
   isLoadingOverview,
   isErrorOverview,
   errorOverview,
@@ -284,6 +286,7 @@ function MemberInspectorBody({
               approvedEntryCount={approvedEntryCount}
               aggregationMode={aggregationMode}
               fallbackTotals={fallbackTotals}
+              hasPillarSeed={hasPillarSeed}
               isLoading={isLoadingOverview}
               isError={isErrorOverview}
               error={errorOverview}
@@ -430,6 +433,11 @@ export function MemberInspectorSheet({
     request.seed?.orgUnitId ??
     '';
 
+  const hasPillarSeed =
+    request.seed?.repPointsX100 !== undefined ||
+    request.seed?.mgrPointsX100 !== undefined ||
+    request.seed?.corePointsX100 !== undefined;
+
   const fallbackTotals = {
     repPointsX100: request.seed?.repPointsX100 ?? 0,
     mgrPointsX100: request.seed?.mgrPointsX100 ?? 0,
@@ -473,6 +481,7 @@ export function MemberInspectorSheet({
         approvedEntryCount={approvedEntryCount}
         aggregationMode={aggregationMode}
         fallbackTotals={fallbackTotals}
+        hasPillarSeed={hasPillarSeed}
         isLoadingOverview={activeQuery.isLoading}
         isErrorOverview={activeQuery.isError}
         errorOverview={activeQuery.error}

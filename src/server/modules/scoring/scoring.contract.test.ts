@@ -46,6 +46,7 @@ const SEED_MEMBERS: ScoringMemberRow[] = [
     email: 'sara@nvmsa.org',
     orgUnitId: 'SCOME',
     membershipStatus: 'ACTIVE',
+    roleTier: 'member',
     scoringEligible: true,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',

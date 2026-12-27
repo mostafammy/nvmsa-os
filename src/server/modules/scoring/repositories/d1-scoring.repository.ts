@@ -1,6 +1,15 @@
 import type { D1Database, D1PreparedStatement, D1Result } from '@cloudflare/workers-types';
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
-import { DEFAULT_LC_CONFIG, type MembershipStatus } from '@shared/constants';
+import {
+  CONFIGURABLE_CAPABILITIES,
+  DEFAULT_LC_CONFIG,
+  isImmutableTarget,
+  isOfficialSeatTier,
+  resolveEffectiveCapabilities,
+  type MembershipStatus,
+  type OfficialSeatTier,
+  type SeatCapabilities,
+} from '@shared/constants';
 import { computeSummaryTotals } from '@shared/domain/scoring';
 import type {
   LcConfigPublic,
@@ -9,7 +18,17 @@ import type {
   ScoreAuditQuery,
 } from '@shared/types';
 import type { AppDatabase } from '../../../core/db/client';
-import { idempotencyKeys, lcConfig, orgUnits } from '../../../core/db/schema';
+import {
+  idempotencyKeys,
+  lcConfig,
+  memberCapabilityOverrides,
+  officeSeats,
+  orgUnits,
+  seatCapabilityOverrides,
+  sessions,
+  tierCapabilities,
+  users,
+} from '../../../core/db/schema';
 import type {
   IdempotencyRecordInput,
   StoredIdempotencyRecord,
@@ -42,6 +61,7 @@ import type {
   EnrichedScoreChangeEventRow,
   InsertApprovedEntryAtomicCommand,
   IScoringRepository,
+  MemberSecurityContext,
   PillarDelta,
   ProposalClaimGuard,
   RejectEventBatchAtomicCommand,
@@ -551,10 +571,87 @@ export class D1ScoringRepository implements IScoringRepository {
     return row ?? null;
   }
 
+  async getMemberSecurityContext(memberId: string): Promise<MemberSecurityContext | null> {
+    const member = await this.findMemberById(memberId);
+    if (!member) return null;
+
+    const normalizedEmail = member.email.trim().toLowerCase();
+    const [lcConfigRow, memberTierPolicyRow, memberOverrideRow, activeSeatRow] =
+      await Promise.all([
+        this.db.select().from(lcConfig).where(eq(lcConfig.id, 'default')).limit(1).then((r) => r[0] ?? null),
+        this.db
+          .select()
+          .from(tierCapabilities)
+          .where(eq(tierCapabilities.tier, member.roleTier))
+          .limit(1)
+          .then((r) => r[0] ?? null),
+        this.db
+          .select()
+          .from(memberCapabilityOverrides)
+          .where(eq(memberCapabilityOverrides.memberId, member.id))
+          .limit(1)
+          .then((r) => r[0] ?? null),
+        this.db
+          .select()
+          .from(officeSeats)
+          .where(and(sql`lower(${officeSeats.assignedEmail}) = ${normalizedEmail}`, eq(officeSeats.isActive, true)))
+          .limit(1)
+          .then((r) => r[0] ?? null),
+      ]);
+
+    const memberEffective = resolveEffectiveCapabilities({
+      tier: member.roleTier,
+      tierPolicy: memberTierPolicyRow,
+      seatOverride: memberOverrideRow,
+      lcConfig: lcConfigRow ?? DEFAULT_LC_CONFIG,
+    });
+
+    if (!activeSeatRow || isImmutableTarget(activeSeatRow) || !isOfficialSeatTier(activeSeatRow.tier)) {
+      return {
+        activeSeatTier: null,
+        effectiveCapabilities: memberEffective,
+      };
+    }
+
+    const activeSeatTier: OfficialSeatTier = activeSeatRow.tier;
+    const [seatTierPolicyRow, seatOverrideRow] = await Promise.all([
+      this.db
+        .select()
+        .from(tierCapabilities)
+        .where(eq(tierCapabilities.tier, activeSeatTier))
+        .limit(1)
+        .then((r) => r[0] ?? null),
+      this.db
+        .select()
+        .from(seatCapabilityOverrides)
+        .where(eq(seatCapabilityOverrides.seatCode, activeSeatRow.seatCode))
+        .limit(1)
+        .then((r) => r[0] ?? null),
+    ]);
+
+    const seatEffective = resolveEffectiveCapabilities({
+      tier: activeSeatTier,
+      tierPolicy: seatTierPolicyRow,
+      seatOverride: seatOverrideRow,
+      lcConfig: lcConfigRow ?? DEFAULT_LC_CONFIG,
+    });
+
+    const effectiveCapabilities: SeatCapabilities = { ...memberEffective };
+    for (const { key } of CONFIGURABLE_CAPABILITIES) {
+      effectiveCapabilities[key] = memberEffective[key] || seatEffective[key];
+    }
+
+    return {
+      activeSeatTier,
+      effectiveCapabilities,
+    };
+  }
+
   async upsertMembersAtomic(
     rows: readonly UpsertMemberRecord[],
     audit: ScoringAuditLogRow,
     idempotency?: IdempotencyRecordInput,
+    revokeSessionsForEmails?: readonly string[],
   ): Promise<{ created: number; updated: number }> {
     const existingIds = new Set<string>();
     const existingRows = await this.findMembersByIds(rows.map((r) => r.id));
@@ -595,6 +692,25 @@ export class D1ScoringRepository implements IScoringRepository {
     statements.push(this.buildAuditStmt(audit));
     if (idempotency) statements.push(this.buildIdempotencyStmt(idempotency));
 
+    const uniqueEmails = [
+      ...new Set(
+        (revokeSessionsForEmails ?? [])
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => e.length > 0),
+      ),
+    ];
+    for (let i = 0; i < uniqueEmails.length; i += 80) {
+      const chunk = uniqueEmails.slice(i, i + 80);
+      const placeholders = chunk.map(() => '?').join(', ');
+      statements.push(
+        this.d1
+          .prepare(
+            `DELETE FROM session WHERE user_id IN (SELECT id FROM user WHERE lower(email) IN (${placeholders}))`,
+          )
+          .bind(...chunk),
+      );
+    }
+
     try {
       await this.d1.batch(statements);
     } catch (error) {
@@ -622,12 +738,22 @@ export class D1ScoringRepository implements IScoringRepository {
       updatedAt: string;
     }>,
     audit: ScoringAuditLogRow,
+    revokeSessionsForEmail?: string,
   ): Promise<ScoringMemberRow> {
+    const updateOp = this.db.update(scoringMembers).set(patch).where(eq(scoringMembers.id, id));
+    const auditOp = this.db.insert(scoringAuditLogs).values(audit);
+
     try {
-      await this.db.batch([
-        this.db.update(scoringMembers).set(patch).where(eq(scoringMembers.id, id)),
-        this.db.insert(scoringAuditLogs).values(audit),
-      ]);
+      if (revokeSessionsForEmail) {
+        const userSubquery = this.db
+          .select({ id: users.id })
+          .from(users)
+          .where(sql`lower(${users.email}) = ${revokeSessionsForEmail.toLowerCase()}`);
+        const revokeOp = this.db.delete(sessions).where(inArray(sessions.userId, userSubquery));
+        await this.db.batch([updateOp, auditOp, revokeOp]);
+      } else {
+        await this.db.batch([updateOp, auditOp]);
+      }
     } catch (error) {
       if (isUniqueConstraintError(error, 'scoring_members.email')) {
         throw new ConflictError('Email is already assigned to another member');
@@ -1629,5 +1755,79 @@ export class D1ScoringRepository implements IScoringRepository {
         ),
       )
       .orderBy(asc(scoreChangeEvents.createdAt), asc(scoreChangeEvents.id));
+  }
+
+  async insertAuditLog(audit: ScoringAuditLogRow): Promise<void> {
+    await this.db.insert(scoringAuditLogs).values(audit);
+  }
+
+  async listExportPeriods(): Promise<string[]> {
+    const [summaryRows, ledgerRows] = await Promise.all([
+      this.db
+        .selectDistinct({ period: memberScoreSummaries.scoringPeriod })
+        .from(memberScoreSummaries),
+      this.db.selectDistinct({ period: scoreLedger.scoringPeriod }).from(scoreLedger),
+    ]);
+    const periods = new Set<string>();
+    for (const r of summaryRows) {
+      if (r.period) periods.add(r.period);
+    }
+    for (const r of ledgerRows) {
+      if (r.period) periods.add(r.period);
+    }
+    return [...periods].sort((a, b) => b.localeCompare(a));
+  }
+
+  async listAllRules(): Promise<ScoringRuleRow[]> {
+    return this.db
+      .select()
+      .from(scoringRules)
+      .orderBy(asc(scoringRules.pillar), asc(scoringRules.ruleCode));
+  }
+
+  async listEventsForExport(period?: string): Promise<ScoringEventRow[]> {
+    const base = this.db.select().from(scoringEvents);
+    const filtered = period ? base.where(eq(scoringEvents.scoringPeriod, period)) : base;
+    return filtered.orderBy(desc(scoringEvents.eventDate), desc(scoringEvents.createdAt));
+  }
+
+  async listSummariesForExport(period?: string): Promise<MemberScoreSummaryRow[]> {
+    const base = this.db.select().from(memberScoreSummaries);
+    const filtered = period
+      ? base.where(eq(memberScoreSummaries.scoringPeriod, period))
+      : base;
+    return filtered;
+  }
+
+  async listFullLedgerForExport(period?: string): Promise<EnrichedMemberLedgerRow[]> {
+    const base = this.db
+      .select({
+        ledger: scoreLedger,
+        eventTitle: scoringEvents.title,
+        ruleCode: scoringRules.ruleCode,
+        category: scoringRules.category,
+        roleName: scoringRules.roleName,
+        level: scoringRules.level,
+        memberName: scoringMembers.fullName,
+        memberOrgUnitId: scoringMembers.orgUnitId,
+      })
+      .from(scoreLedger)
+      .innerJoin(scoringRules, eq(scoreLedger.ruleId, scoringRules.id))
+      .innerJoin(scoringMembers, eq(scoreLedger.memberId, scoringMembers.id))
+      .leftJoin(scoringEvents, eq(scoreLedger.eventId, scoringEvents.id));
+
+    const filtered = period ? base.where(eq(scoreLedger.scoringPeriod, period)) : base;
+    const rows = await filtered.orderBy(desc(scoreLedger.createdAt));
+
+    return rows.map((r) => ({
+      ...r.ledger,
+      eventTitle: r.eventTitle,
+      ruleCode: r.ruleCode,
+      category: r.category,
+      roleName: r.roleName,
+      level: r.level,
+      memberName: r.memberName,
+      memberOrgUnitId: r.memberOrgUnitId,
+    }));
   }
 }

@@ -3,12 +3,13 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const ORG_UNIT_ALIASES = {
-  CBSD: 'CBSDD',
-  CB: 'CBSDD',
-  PNSD: 'PNSDD',
-  PUBS: 'PNSDD',
-  PSD: 'PSDD',
-  RSD: 'RSDD',
+  CBSDD: 'CBSD',
+  CBDD: 'CBSD',
+  CB: 'CBSD',
+  PNSDD: 'PNSD',
+  PUBS: 'PNSD',
+  PSDD: 'PSD',
+  RSDD: 'RSD',
   'SCOPE/SCORE': 'SCOPE',
   'SCORE/SCOPE': 'SCOPE',
 };
@@ -20,10 +21,10 @@ const VALID_ORG_UNITS = new Set([
   'SCORA',
   'SCOPE',
   'SCORE',
-  'CBSDD',
-  'PSDD',
-  'PNSDD',
-  'RSDD',
+  'CBSD',
+  'PSD',
+  'PNSD',
+  'RSD',
   'EB',
 ]);
 

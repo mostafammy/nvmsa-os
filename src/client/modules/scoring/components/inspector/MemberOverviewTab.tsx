@@ -44,6 +44,7 @@ export interface MemberOverviewTabProps {
   approvedEntryCount: number;
   aggregationMode?: ScoringAggregationMode;
   fallbackTotals: Pick<PillarTotalsView, 'repPointsX100' | 'mgrPointsX100' | 'corePointsX100'>;
+  hasPillarSeed?: boolean;
   isLoading: boolean;
   isError: boolean;
   error?: unknown;
@@ -59,6 +60,7 @@ export function MemberOverviewTab({
   approvedEntryCount,
   aggregationMode,
   fallbackTotals,
+  hasPillarSeed = false,
   isLoading,
   isError,
   error,
@@ -209,17 +211,32 @@ export function MemberOverviewTab({
       )}
 
       <div className="border-t border-line pt-4">
-        {policy.canViewFull && fullCard ? (
-          <PillarBreakdown totals={fullCard.totals} />
+        {isLoading && !fullCard && !publicCard && !hasPillarSeed ? (
+          <div className="space-y-3" role="status" aria-label="Loading score breakdown">
+            {Array.from({ length: policy.canViewPrivatePillars ? 5 : 3 }, (_, idx) => (
+              <div key={idx} className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="skeleton h-4 w-32 rounded-full" />
+                  <div className="skeleton h-4 w-10 rounded-full" />
+                </div>
+                <div className="skeleton h-2 w-full rounded-full" />
+              </div>
+            ))}
+          </div>
+        ) : policy.canViewFull && fullCard ? (
+          <PillarBreakdown
+            totals={fullCard.totals}
+            visiblePillars={policy.canViewPrivatePillars ? undefined : PUBLIC_PILLARS}
+          />
         ) : (
           <PillarBreakdown
             totals={publicCard?.totals ?? fallbackTotals}
             visiblePillars={PUBLIC_PILLARS}
           />
         )}
-        {!policy.canViewFull && (
+        {!policy.canViewPrivatePillars && (
           <p className="mt-3 text-[12px] text-muted">
-            Private Pillar 4 &amp; 5 breakdowns are hidden from public profiles.
+            Private Pillar 4 &amp; 5 breakdowns are hidden from this view.
           </p>
         )}
       </div>

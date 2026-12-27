@@ -1,133 +1,168 @@
 # NVMSA OS — Role Hierarchy & Governance Specification
 
-**Document Version:** 1.0  
-**Applies To:** NVMSA OS (v1.0 Content Calendar → v2.0 Member Hub)  
-**Audience:** NVMSA Executive Board, Standing Committee Officers, Support Division Directors, and Technical Maintainers  
+**Document Version:** 2.0  
+**Applies To:** NVMSA OS (Platform Core, Content Calendar, Scoring Engine, Nour AI Assistant, Governance `/admin`)  
+**Audience:** NVMSA Executive Board, Standing Committee Officers, Support Division Directors, Local/Core Team, and Technical Maintainers  
 
 ---
 
 ## 1. Purpose & Design Philosophy
 
-NVMSA OS models **New Valley Medical Students' Association (NVMSA)** around two core governance principles:
+NVMSA OS models **New Valley Medical Students' Association (NVMSA)** around three core governance principles:
 
-1. **Visible Organizational Hierarchy vs. Hidden Platform Layer**  
-   Users only ever see NVMSA's 13 official leadership positions (Executive Board, Standing Committee Officers, and Support Division Directors) and, in v2.0, general members. System-level administration (`super_admin`) operates strictly in the background and is never exposed in user-facing directories, role pickers, or public UI badges.
-2. **Seat-Based Authority Built for Annual Handovers**  
-   Because student association leadership rotates every term, authority in NVMSA OS belongs to an **Official Seat** (e.g., `PRES`, `LPO`, `PNSDD`), not permanently to an individual.  
-   - **Phase 1 (v1.0 — Current):** Registration is restricted exclusively to the 13 fixed official NVMSA emails (plus the hidden `super_admin` bootstrap).  
-   - **Phase 2 (v2.0 — Planned):** All NVMSA members register with personal accounts (`member` role), and the **President (`PRES`)** transfers any of the 13 Official Seats from an outgoing officer to an incoming officer with zero password sharing and a complete historical audit trail.
+1. **Ranked Authority Ladder & Hidden Platform Layer**  
+   Every visible seat and member tier occupies a numeric rank on a strict **Authority Ladder** (`10` through `80`), governed from above by an immutable, hidden `super_admin` platform layer (`100`). `super_admin` is resolved solely from the Cloudflare Worker secret `SUPER_ADMIN_EMAIL` and is never exposed in user-facing directories, role pickers, seat lists, or non-SuperAdmin audit logs.
+2. **Seat-Based Leadership + Manageable Local/Core Team & Members**  
+   Because student association leadership rotates every term, Executive Board and Officer authority belongs to an **Official Seat** (`office_seats`, e.g., `PRES`, `SecGen`, `LPO`, `PNSDD`), allowing annual email handovers with full audit history and immediate session revocation. Alongside the 13 Official Seats, **General Assistants** (`30`), **Coordinators** (`20`), and **General Members** (`10`) are first-class manageable roles in `scoring_members` with per-tier defaults and per-person capability overrides.
+3. **Single-Source-of-Truth Capability RBAC**  
+   All API routes, domain policies, and client UI views resolve effective permissions deterministically through `src/shared/domain/authority/` (`ranks.ts`, `capabilities.ts`, `dominance.ts`) rather than hardcoded seat-code checks.
 
 ---
 
-## 2. Role Hierarchy Overview
+## 2. Authority Ladder Overview
 
 ```text
-[HIDDEN SYSTEM LAYER — Invisible in UI]
-└── Tier 0: Super Admin (`super_admin`)
-    └── Platform infrastructure, break-glass recovery, schema & security governance
+[HIDDEN SYSTEM LAYER — Invisible in UI & Directories]
+└── Rank 100: Super Admin (`super_admin`) ─── Resolved via `SUPER_ADMIN_EMAIL` Worker secret; immutable & universal visibility
 
 [VISIBLE NVMSA ORGANIZATIONAL HIERARCHY]
-├── Tier 1: Executive Board (`eb`)
-│   ├── President (`PRES`) ─────────────────── Highest visible authority; owns v2.0 seat handovers
-│   ├── Vice President (`VP`) ──────────────── Executive oversight & calendar governance
-│   ├── Secretary General (`SecGen`) ───────── Records, governance & calendar oversight
-│   └── Treasurer (`TREAS`) ────────────────── Finance & executive calendar oversight
+├── Rank 80: President (`eb_president` / `PRES`) ─────────────────── Highest visible authority; initial Admin Dashboard ON
+├── Rank 70: Vice President (`eb_vp` / `VP`) ─────────────────────── Executive calendar & scoring submission; Admin Dashboard OFF initially
+├── Rank 60: Secretary General (`eb_secgen` / `SecGen`) ──────────── Governance, scoring authority & private pillars; initial Admin Dashboard ON
+├── Rank 50: Treasurer (`eb_treasurer` / `TREAS`) ────────────────── Executive calendar & scoring submission; Admin Dashboard OFF initially
 │
-├── Tier 2: Standing Committee Officers (`officer_sc`)
-│   ├── Local Public Health Officer (`LPO`) ── SCOPH
-│   ├── Local Officer on Human Rights & Peace (`LORP`) ── SCORP
-│   ├── Local Officer on Medical Education (`LOME`) ──── SCOME
-│   ├── Local Officer on Sexual & Reproductive Health and Rights (`LORA`) ── SCORA
-│   └── Local Exchange Officer & Local Officer on Research Exchange (`LEO & LORE`) ── SCOPE & SCORE
+├── Rank 40: Officers & Support Division Directors ───────────────── Equal authority rank (40); Admin Dashboard OFF initially
+│   ├── Calendar Ops Lead (`officer_sd_ops` / `PNSDD`) ──────────── Cross-unit calendar operations & backfill
+│   ├── Standing Committee Officers (`officer_sc`) ───────────────── `LPO`, `LORP`, `LOME`, `LORA`, `LEO & LORE`
+│   └── Support Division Directors (`officer_sd`) ────────────────── `CBSDD`, `PSDD`, `RSDD`
 │
-├── Tier 3: Support Division Directors (`officer_sd`)
-│   ├── Capacity Building Support Division Director (`CBSDD`)
-│   ├── Project Support Division Director (`PSDD`)
-│   ├── Publication & New Technology Support Division Director (`PNSDD`) ── Calendar Ops & Publishing Lead
-│   └── Research Support Division Director (`RSDD`)
+├── Rank 30: General Assistant (`general_assistant`) ─────────────── Local/Core Team; higher than Coordinator; all capabilities OFF initially
+├── Rank 20: Coordinator (`coordinator`) ─────────────────────────── Local/Core Team; all capabilities OFF initially
+├── Rank 10: General Member (`member`) ───────────────────────────── Registered NVMSA member; all capabilities OFF initially
 │
-└── Tier 4: General Members & Public (`member` / unauthenticated)
-    ├── v1.0: Read-only public access (no sign-in required)
-    └── v2.0: Personal member accounts eligible to be assigned Official Seats by PRES
+└── Unauthenticated / Public ─────────────────────────────────────── Read-only public Content Calendar view (no sign-in required)
 ```
 
 ---
 
-## 3. Official Seat Directory (13 Visible Positions)
+## 3. Official Seat Directory (13 Visible Positions) & Org Units
 
-In **v1.0**, only the 13 official addresses below are allowlisted for self-registration (matched case-insensitively after trimming).
+### 3.1 Canonical Organization Units (11 Units)
 
-| # | Branch | Official Title | Code | Official Email (v1.0 Allowlist) | System Tier |
-| :-: | --- | --- | --- | --- | --- |
-| 1 | Executive Board | President | `PRES` | `president.nvmsa@gmail.com` | `eb_president` |
-| 2 | Executive Board | Vice President | `VP` | `vp.nvmsa@gmail.com` | `eb` |
-| 3 | Executive Board | Secretary General | `SecGen` | `sec.gen.nvmsa@gmail.com` | `eb` |
-| 4 | Executive Board | Treasurer | `TREAS` | `treasurer.nvmsa@gmail.com` | `eb` |
-| 5 | Standing Committee | Local Public Health Officer | `LPO` | `lpoo.nvmsa@gmail.com` | `officer_sc` |
-| 6 | Standing Committee | Local Officer on Human Rights and Peace | `LORP` | `lorp.nvmsa@gmail.com` | `officer_sc` |
-| 7 | Standing Committee | Local Officer on Medical Education | `LOME` | `lome.nvmsa@gmail.com` | `officer_sc` |
-| 8 | Standing Committee | Local Officer on Sexual & Reproductive Health and Rights | `LORA` | `lora.nvmsa@gmail.com` | `officer_sc` |
-| 9 | Standing Committee | Local Exchange Officer & Local Officer on Research Exchange | `LEO & LORE` | `leo.lore.nvmsa@gmail.com` | `officer_sc` |
-| 10 | Support Division | Capacity Building Support Division Director | `CBSDD` | `cbsdd.nvmsa@gmail.com` | `officer_sd` |
-| 11 | Support Division | Project Support Division Director | `PSDD` | `psdd.nvmsa@gmail.com` | `officer_sd` |
-| 12 | Support Division | Publication & New Technology Support Division Director | `PNSDD` | `pnsdd.nvmsa@gmail.com` | `officer_sd_ops` |
-| 13 | Support Division | Research Support Division Director | `RSDD` | `rsdd.nvmsa@gmail.com` | `officer_sd` |
+Following migration `0008_rename_support_division_units.sql`, Support Division unit codes (`CBSD`, `PSD`, `PNSD`, `RSD`) are strictly separated from Support Division Director seat codes (`CBSDD`, `PSDD`, `PNSDD`, `RSDD`):
 
-### Hidden Background Role (Excluded from Public Directory)
+- **Standing Committees (6):** `SCOPH`, `SCORP`, `SCOME`, `SCORA`, `SCOPE`, `SCORE`
+- **Support Divisions (4):** `CBSD`, `PSD`, `PNSD`, `RSD`
+- **Board (1):** `EB`
 
-| Role Code | Visibility | Assigned Account | Purpose |
-| --- | --- | --- | --- |
-| `super_admin` | **Hidden** (never shown in UI, role dropdowns, or public profiles) | `mostafa.yaser.developer@gmail.com` *(configured via Wrangler secret)* | Platform maintainer, break-glass recovery, seat-transfer override if `PRES` loses access, and security/audit administration |
+### 3.2 Official Seats (`office_seats`)
 
----
+| # | Branch | Official Title | Seat Code | Default Official Email | System Tier | Rank | Allowed Units |
+| :-: | --- | --- | --- | --- | --- | :-: | --- |
+| 1 | Executive Board | President | `PRES` | `president.nvmsa@gmail.com` | `eb_president` | **80** | `EB` |
+| 2 | Executive Board | Vice President | `VP` | `vp.nvmsa@gmail.com` | `eb_vp` | **70** | `EB` |
+| 3 | Executive Board | Secretary General | `SecGen` | `sec.gen.nvmsa@gmail.com` | `eb_secgen` | **60** | `EB` |
+| 4 | Executive Board | Treasurer | `TREAS` | `treasurer.nvmsa@gmail.com` | `eb_treasurer` | **50** | `EB` |
+| 5 | Standing Committee | Local Public Health Officer | `LPO` | `lpoo.nvmsa@gmail.com` | `officer_sc` | **40** | `SCOPH` |
+| 6 | Standing Committee | Local Officer on Human Rights and Peace | `LORP` | `lorp.nvmsa@gmail.com` | `officer_sc` | **40** | `SCORP` |
+| 7 | Standing Committee | Local Officer on Medical Education | `LOME` | `lome.nvmsa@gmail.com` | `officer_sc` | **40** | `SCOME` |
+| 8 | Standing Committee | Local Officer on Sexual & Reproductive Health and Rights | `LORA` | `lora.nvmsa@gmail.com` | `officer_sc` | **40** | `SCORA` |
+| 9 | Standing Committee | Local Exchange Officer & Local Officer on Research Exchange | `LEO & LORE` | `leo.lore.nvmsa@gmail.com` | `officer_sc` | **40** | `SCOPE`, `SCORE` |
+| 10 | Support Division | Capacity Building Support Division Director | `CBSDD` | `cbsdd.nvmsa@gmail.com` | `officer_sd` | **40** | `CBSD` |
+| 11 | Support Division | Project Support Division Director | `PSDD` | `psdd.nvmsa@gmail.com` | `officer_sd` | **40** | `PSD` |
+| 12 | Support Division | Publication & New Technology Support Division Director | `PNSDD` | `pnsdd.nvmsa@gmail.com` | `officer_sd_ops` | **40** | `PNSD` |
+| 13 | Support Division | Research Support Division Director | `RSDD` | `rsdd.nvmsa@gmail.com` | `officer_sd` | **40** | `RSD` |
 
-## 4. Permission & Capability Matrix
+### 3.3 Hidden Background Role (Excluded from Directories & DB Seats)
 
-| Capability | Public / `member` | SC Officer / SD Director (`LPO`, `LORP`, `LOME`, `LORA`, `LEO & LORE`, `CBSDD`, `PSDD`, `RSDD`) | `PNSDD` (Publishing Ops) | Executive Board (`VP`, `SecGen`, `TREAS`) | President (`PRES`) | `super_admin` (Hidden) |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Register / Sign In (v1.0)** | No (Read-only) | Yes (Fixed email) | Yes (Fixed email) | Yes (Fixed email) | Yes (Fixed email) | Yes (Hidden allowlist) |
-| **Register / Sign In (v2.0)** | Yes (Personal email) | Via Seat Assignment | Via Seat Assignment | Via Seat Assignment | Via Seat Assignment | Yes (Hidden secret) |
-| **View Public Content Calendar** | Yes | Yes | Yes | Yes | Yes | Yes |
-| **View Internal Notes & Relocation Queue** | No | Yes | Yes | Yes | Yes | Yes |
-| **Book Open Calendar Slot (1/day)** | No | Yes | Yes | Yes | Yes | Yes |
-| **Edit / Relocate / Cancel Own Slot** | No | Yes | Yes | Yes | Yes | Yes |
-| **Edit / Relocate / Cancel Another Seat's Slot** | No | No | Yes | Yes | Yes | Yes |
-| **Backfill Past Cairo Dates** | No | No | Yes | Yes | Yes | Yes |
-| **View Slot Audit History** | No | Yes | Yes | Yes | Yes | Yes |
-| **Assign / Hand Over Official Seats (v2.0)** | No | No | No | No | **Yes** | **Yes (Break-glass)** |
-| **Manage System Config & Security Flags** | No | No | No | No | No | **Yes** |
+| Tier / Seat Code | Rank | Visibility | Provisioning | Purpose |
+| --- | :-: | --- | --- | --- |
+| `super_admin` / `SUPER_ADMIN` | **100** | **Hidden** (omitted from seat lists, `adminHolders`, directories, and role pickers; masked as `system` / `Platform Maintenance` to non-SuperAdmin viewers) | `SUPER_ADMIN_EMAIL` Cloudflare Worker secret only (never stored in `office_seats`, never assignable via HTTP) | Platform maintenance, break-glass recovery, full-visibility audit & governance administration |
 
 ---
 
-## 5. Phased Rollout & Handover Lifecycle
+## 4. Capabilities & Permission Matrix
 
-### Phase 1 (v1.0): Official Seat Allowlist
+NVMSA OS defines **12 configurable capabilities** across three domains plus **1 hidden immutable system capability** (`canSeeSuperAdmin`).
 
-- **Strict Sign-Up Gate:** The Better Auth sign-up hook normalizes the submitted email (`email.trim().toLowerCase()`) and checks it against the 13 official NVMSA seat emails (plus the environment-configured `SUPER_ADMIN_EMAIL`). Any non-allowlisted email is rejected with `403 Forbidden`.
-- **Automatic Seat Binding:** Upon successful registration, the server automatically assigns the user's `seatCode` (e.g., `PRES`, `LPO`, `PNSDD`) and system role tier—users never self-select a role on the client.
-- **Public Read-Only Default:** General NVMSA members and guests can open the PWA immediately with zero login friction to view the live monthly content schedule (stripped of internal notes and creator IDs).
+### 4.1 Capability Definitions
 
-### Phase 2 (v2.0): Open Member Accounts & Presidential Seat Handover
+- **Governance (4 — any one unlocks `/admin` Admin Dashboard access):**
+  - `canManagePermissions` *(split from `canManageConfig`)*: Edit member roles, Admin Dashboard access, tier defaults, and per-seat/per-member overrides for strictly lower ranks.
+  - `canManageSeats`: Reassign official seat emails, toggle active status, and update seat unit scopes for strictly lower ranks.
+  - `canManageOrgUnits`: Create or edit committees, support divisions, and board units.
+  - `canManageConfig`: Control LC operational switches (booking freeze, scoring period/mode) and view governance audit logs.
+- **Calendar (4):**
+  - `canBookSlots`: Create new calendar post bookings for permitted committees or divisions.
+  - `canBookAnyUnit`: Schedule posts on behalf of any active committee, division, or board.
+  - `canMutateAnySlot`: Edit, relocate, override, or cancel slots owned by any seat.
+  - `canBackfillPastDates`: Book or place slots onto past Cairo calendar dates.
+- **Scoring (4):**
+  - `canSubmitScoringBatch`: Submit batch event attendance lists for the Scoring Engine.
+  - `canApproveScores`: Approve, reject, reverse ledger entries, and award streak milestones.
+  - `canLogPrivateScores`: Log and view private Pillar 4 (Discipline) and Pillar 5 (Behaviors) entries.
+  - `canManageScoringRegistry`: Import members, toggle scoring eligibility, and export LGA CSVs.
+- **Hidden System Capability (1):**
+  - `canSeeSuperAdmin`: Immutable `true` strictly for `super_admin`; unconditionally forced to `false` for every other tier.
 
-To support annual elections without sharing Gmail passwords or losing historical attribution, v2.0 introduces two relational tables:
+### 4.2 Default Capabilities by Tier (`CAPABILITY_BY_TIER`)
 
-1. **`office_seats`** — The 13 immutable NVMSA seat records (`code`, `branch`, `title`, `tier`, `current_user_id`).
-2. **`seat_assignment_logs`** — Append-only history of every appointment and handover (`seat_code`, `previous_user_id`, `new_user_id`, `assigned_by_user_id`, `term_label`, `created_at`).
+**Initial Admin Dashboard Access (`/admin`):** **ON** only for `super_admin` (100), `eb_president` (80), and `eb_secgen` (60). **OFF** for all other tiers until explicitly granted via tier policy or per-seat/per-member overrides.
 
-**Handover Workflow (Executed by `PRES`):**
-1. Incoming and outgoing members both hold personal `member` accounts.
-2. `PRES` opens **Governance → Official Seats**, selects a seat (e.g., `LPO`), and picks the incoming member.
-3. In a single D1 transaction:
-   - The outgoing holder's active `seatCode` is cleared and their effective role reverts to `member`.
-   - The incoming member receives the `seatCode` and its corresponding tier permissions.
-   - An immutable row is appended to `seat_assignment_logs`.
-   - Historical calendar slots and audit entries remain permanently attributed to the person who created them alongside the seat they held at the time.
-4. **Presidential Succession (`PRES` → New `PRES`):** When the outgoing President transfers the `PRES` seat to the newly elected President, the transaction requires explicit re-authentication and immediately downgrades the outgoing President to `member`. If `PRES` ever loses account access, `super_admin` performs a break-glass transfer.
+| Tier | Rank | Admin Dashboard | Governance (`Permissions` / `Seats` / `OrgUnits` / `Config`) | Calendar (`Book` / `AnyUnit` / `MutateAny` / `Backfill`) | Scoring (`Submit` / `Approve` / `Private` / `Registry`) | `canSeeSuperAdmin` |
+| --- | :-: | :-: | :---: | :---: | :---: | :-: |
+| `super_admin` *(hidden)* | **100** | **ON (Always)** | ON / ON / ON / ON | ON / ON / ON / ON | ON / ON / ON / ON | **ON (Immutable)** |
+| `eb_president` | **80** | **ON** | ON / ON / ON / ON | ON / ON / ON / ON | ON / OFF / OFF / ON | OFF |
+| `eb_vp` | **70** | OFF | OFF / OFF / OFF / OFF | ON / ON / ON / ON | ON / OFF / OFF / OFF | OFF |
+| `eb_secgen` | **60** | **ON** | ON / ON / ON / ON | ON / ON / ON / ON | ON / ON / ON / ON | OFF |
+| `eb_treasurer` | **50** | OFF | OFF / OFF / OFF / OFF | ON / ON / ON / ON | ON / OFF / OFF / OFF | OFF |
+| `officer_sd_ops` (`PNSDD`) | **40** | OFF | OFF / OFF / OFF / OFF | ON / ON / ON / ON | ON / OFF / OFF / OFF | OFF |
+| `officer_sc` | **40** | OFF | OFF / OFF / OFF / OFF | ON / OFF / OFF / OFF | ON / OFF / OFF / OFF | OFF |
+| `officer_sd` | **40** | OFF | OFF / OFF / OFF / OFF | ON / OFF / OFF / OFF | ON / OFF / OFF / OFF | OFF |
+| `general_assistant` | **30** | OFF | OFF / OFF / OFF / OFF | OFF / OFF / OFF / OFF | OFF / OFF / OFF / OFF | OFF |
+| `coordinator` | **20** | OFF | OFF / OFF / OFF / OFF | OFF / OFF / OFF / OFF | OFF / OFF / OFF / OFF | OFF |
+| `member` | **10** | OFF | OFF / OFF / OFF / OFF | OFF / OFF / OFF / OFF | OFF / OFF / OFF / OFF | OFF |
 
 ---
 
-## 6. Security & Non-Visibility Rules for `super_admin`
+## 5. Policy Resolution & Seat Precedence
 
-- **Invisible by Default:** API responses for public member directories, seat listings, and UI role selectors MUST filter out `role === 'super_admin'`.
-- **Server-Only Provisioning:** `super_admin` is resolved strictly from a Cloudflare Worker secret (`SUPER_ADMIN_EMAIL`), never hardcoded in client bundles and never assignable via any HTTP endpoint.
-- **Full Accountability:** Even though `super_admin` is hidden from organizational directories, every mutating action taken by `super_admin` (slot edits, overrides, or break-glass seat transfers) is still recorded in the append-only audit log for integrity.
+### 5.1 Deterministic Policy Chain (`resolveEffectiveCapabilities`)
+
+1. **SuperAdmin Short-Circuit:** If `tier === 'super_admin'`, return all 13 capabilities `true` immediately (cannot be overridden by DB rows or LC config).
+2. **Tier Baseline:** Start from `CAPABILITY_BY_TIER[tier]` and overlay persisted `tier_capabilities[tier]` flags.
+3. **Global LC Officer Freeze Guard:** When `lc_config.officerBookingEnabled === false`, force `canBookSlots = false` for `officer_sc`, `officer_sd`, and (when `lc_config.pnsddFollowsOfficerFreeze === true`) `officer_sd_ops`.
+4. **Per-Seat / Per-Member Overrides:** Apply `seat_capability_overrides` (for official seats) or `member_capability_overrides` (for non-seat members). Explicit `true`/`false` booleans override tier defaults and freezes; `null` inherits the tier/freeze result.
+5. **Hidden Flag Guard:** Unconditionally clamp `canSeeSuperAdmin = false` for every non-`super_admin` tier.
+
+### 5.2 Seat-Over-Member Precedence (`linkedSeatCode`)
+
+When a user's email matches both an active row in `office_seats` and a row in `scoring_members`:
+- **Runtime Auth (`resolveSeatUserFromSnapshot`):** The active Official Seat takes precedence and determines the user's `seatCode`, `tier`, `allowedOrgUnits`, and `capabilities` (while still attaching `memberId` for scoring attribution).
+- **Governance Visibility (`linkedSeatCode`):** `GET /api/v1/admin/members` annotates dual-identity member rows with `linkedSeatCode`, and `adminHolders` counts them once under their Official Seat to avoid duplicate admin badges.
+
+---
+
+## 6. Governance & Security Invariants
+
+1. **Immutable Hidden SuperAdmin:**  
+   - Any governance request targeting `super_admin` or `SUPER_ADMIN` is unconditionally rejected with `403 Forbidden`.  
+   - `super_admin` is excluded from `GET /api/v1/admin/seats`, `GET /api/v1/admin/permissions` (`adminHolders`), directories, and role pickers.
+2. **Mandatory Audit Reason & Viewer Masking:**  
+   - Mutations performed by `super_admin` across Governance, Calendar, and Scoring require an audit `reason` of **at least 3 characters**.  
+   - Governance and slot audit logs retain the raw `super_admin` actor for `canSeeSuperAdmin` viewers, and mask it as `actorRole: 'system'` (`Platform Maintenance`, `actorId: null`) for all other viewers.
+3. **Strict Downward-Only Dominance (`canActorManageTargetTier` / `canActorChangeMemberRole`):**  
+   - Non-SuperAdmin actors may only manage tiers, seats, or members whose rank is strictly lower than their own (`getTierRank(targetTier) < getTierRank(actorTier)`).  
+   - Changing a member's `role_tier` (`member` ↔ `coordinator` ↔ `general_assistant`) requires strictly outranking **both** the member's current tier and the target tier.  
+   - No visible rank can edit itself or an equal/higher rank (e.g., `eb_president` [80] cannot edit `eb_president` or `super_admin`; `eb_secgen` [60] cannot edit `eb_president` [80], `eb_vp` [70], or `eb_secgen` [60]).  
+   - The sole active `eb_president` (`PRES`) seat cannot be deactivated, even by `super_admin`.
+4. **Anti-Privilege-Escalation Ceiling (`findEscalatedCapabilities` & `assertNoEffectiveEscalation`):**  
+   - Non-SuperAdmin actors cannot grant (`true`) any capability they do not personally hold.  
+   - Effective-capability transition checks (`before` → `after`) also block privilege escalation across `null`-override updates, `DELETE` override resets (`resetSeatOverride`, `resetMemberOverride`), and `updateMemberRole` promotions—preventing a lower-privileged admin from resetting a `false` override back to an inherited `true` tier capability they do not hold.
+5. **Immediate Session Revocation:**  
+   - Changing a seat's `assignedEmail` or setting `isActive = false` atomically deletes active Better Auth `sessions` for the previous seat holder's email.  
+   - Changing a `scoring_members` record's `email` or setting `isActive = false` atomically deletes active Better Auth `sessions` for that member's email.
+6. **Fail-Closed CSRF (`requireSameOrigin()`):**  
+   - All mutating endpoints under `/api/v1/admin/*`, `/api/v1/scoring/admin/*`, and `/api/v1/assistant/*` (`POST /chat`, `POST /proposals/*`, `DELETE /threads/:id`) enforce `requireSameOrigin()`.
+7. **Capability-Only Authorization (Zero Split-Brain):**  
+   - Scoring, Calendar, Assistant, and Admin routes/UI gate strictly on resolved capabilities (`canApproveScores`, `canLogPrivateScores`, `canManageScoringRegistry`, `canBookSlots`, etc.) rather than hardcoded `seatCode === 'SecGen'` or `requireSeat()` checks, so delegated `general_assistant`, `coordinator`, and `member` accounts operate consistently end-to-end.

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { History, Sparkles } from 'lucide-react';
-import { isScoreAuthoritySeat } from '@shared/constants';
 import { formatPoints } from '@shared/domain/scoring';
 import type { ScoreChangeEventView, ScoreChangeOperation } from '@shared/types';
 import { useSession } from '../../../core/auth/useSession';
@@ -47,9 +46,9 @@ export function ScoreHistoryView({
 }: ScoreHistoryViewProps) {
   const { user } = useSession();
   const userId = user?.id ?? 'anon';
-  const canReviewAll =
-    isScoreAuthoritySeat(user) &&
-    Boolean(user?.capabilities.canApproveScores || user?.capabilities.canLogPrivateScores);
+  const canReviewAll = Boolean(
+    user?.capabilities.canApproveScores || user?.capabilities.canLogPrivateScores,
+  );
 
   const [memberIdFilter, setMemberIdFilter] = useState(initialMemberId ?? '');
   const [operationFilter, setOperationFilter] = useState<'' | ScoreChangeOperation>('');

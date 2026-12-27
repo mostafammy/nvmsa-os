@@ -1,10 +1,10 @@
-import { isScoreAuthoritySeat } from '@shared/constants';
 import type { PublicLedgerEntryView, SeatSessionUser } from '@shared/types';
 
 export type MemberInspectorTabId = 'overview' | 'adjust' | 'edit';
 
 export interface MemberInspectorPolicy {
   canViewFull: boolean;
+  canViewPrivatePillars: boolean;
   canLogDirectScore: boolean;
   canReverseLedger: boolean;
   canEditProfile: boolean;
@@ -21,20 +21,19 @@ export function resolveMemberInspectorPolicy(
   user: SeatSessionUser | null | undefined,
   targetMemberId: string,
 ): MemberInspectorPolicy {
-  const isAuthority = isScoreAuthoritySeat(user);
+  const isSuperAdmin = user?.tier === 'super_admin';
+  const canApprove = Boolean(user && (isSuperAdmin || user.capabilities.canApproveScores));
+  const canLogPrivate = Boolean(user && (isSuperAdmin || user.capabilities.canLogPrivateScores));
   const isSelf = Boolean(user?.memberId && targetMemberId === user.memberId);
 
-  const canViewFull = Boolean(
-    user && (isSelf || (isAuthority && user.capabilities.canApproveScores)),
-  );
-  const canLogDirectScore = Boolean(isAuthority && user?.capabilities.canLogPrivateScores);
-  const canReverseLedger = Boolean(isAuthority && user?.capabilities.canApproveScores);
+  const canViewFull = Boolean(user && (isSelf || canApprove));
+  const canViewPrivatePillars = Boolean(user && (isSelf || canLogPrivate));
+  const canLogDirectScore = canLogPrivate;
+  const canReverseLedger = canApprove;
   const canEditProfile = Boolean(user?.capabilities.canManageScoringRegistry);
-  const canViewAudit = Boolean(
-    isAuthority && (user?.capabilities.canApproveScores || user?.capabilities.canLogPrivateScores),
-  );
+  const canViewAudit = Boolean(canApprove || canLogPrivate);
   const canUseNour = Boolean(user);
-  const requiresSuperAdminReason = user?.tier === 'super_admin';
+  const requiresSuperAdminReason = isSuperAdmin;
 
   const availableTabs: MemberInspectorTabId[] = ['overview'];
   if (canLogDirectScore) {
@@ -46,6 +45,7 @@ export function resolveMemberInspectorPolicy(
 
   return {
     canViewFull,
+    canViewPrivatePillars,
     canLogDirectScore,
     canReverseLedger,
     canEditProfile,
