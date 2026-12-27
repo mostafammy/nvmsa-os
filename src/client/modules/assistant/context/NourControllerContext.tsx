@@ -8,7 +8,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
-import { MAX_ATTACHED_CONTEXTS } from '@shared/schemas';
+import { MAX_ATTACHED_CONTEXTS } from '@shared/constants';
 import type { AssistantContextItem, AssistantContextKind } from '@shared/types';
 import { useSession } from '../../../core/auth/useSession';
 import type { MorphRect } from '../utils/nour-morph';

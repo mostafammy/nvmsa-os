@@ -9,8 +9,7 @@ import {
 } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import { Building2, Check, Scale, Search, User } from 'lucide-react';
-import { getOrgUnitBadgeClass } from '@shared/constants';
-import { MAX_ATTACHED_CONTEXTS } from '@shared/schemas';
+import { getOrgUnitBadgeClass, MAX_ATTACHED_CONTEXTS } from '@shared/constants';
 import type { AssistantContextItem, AssistantContextKind } from '@shared/types';
 import { Badge } from '../../../ui/Badge';
 import { useContextSearch } from '../hooks/useContextSearch';
@@ -99,7 +98,7 @@ function getItemBadgeClass(item: AssistantContextItem): string {
   }
   const pts = item.meta?.pointsX100;
   if (pts !== undefined && pts < 0) {
-    return 'border-red-400/35 bg-red-500/15 text-red-300';
+    return 'border-red-400/35 bg-surface/85 text-red-300';
   }
   return 'border-brand-glow/30 bg-brand-soft text-brand-text';
 }
@@ -262,7 +261,7 @@ export function ContextPickerPopover({
       return;
     }
 
-    if (event.key === 'Enter' || event.key === 'Tab') {
+    if (event.key === 'Enter') {
       const selected = items[safeActiveIndex];
       if (!selected) return;
       event.preventDefault();
@@ -340,7 +339,7 @@ export function ContextPickerPopover({
                 onKeyDown={handleSearchKeyDown}
                 role="combobox"
                 aria-expanded={open}
-                aria-controls={listboxId}
+                aria-controls={items.length > 0 ? listboxId : undefined}
                 aria-activedescendant={activeOptionId}
                 aria-autocomplete="list"
                 aria-label="Search members, rules, or units"
@@ -361,12 +360,15 @@ export function ContextPickerPopover({
               }}
             >
               <span
-                className="font-mono text-[11px] font-medium text-muted"
-                style={{ letterSpacing: '0.04em' }}
+                className="font-mono text-[12px] font-medium text-muted"
+                style={{ fontSize: '11px', letterSpacing: '0.04em' }}
               >
                 MATCHING CONTEXT
               </span>
-              <span className="font-mono text-[11px] text-muted">
+              <span
+                className="font-mono text-[12px] text-muted"
+                style={{ fontSize: '11px' }}
+              >
                 {searchQuery.isFetching ? 'Updating…' : `${items.length} shown`}
               </span>
             </div>
@@ -404,8 +406,11 @@ export function ContextPickerPopover({
                   <span>{filter.label}</span>
                   {count !== undefined ? (
                     <span
-                      className="font-mono text-[11px]"
-                      style={{ opacity: isSelected ? 0.9 : 0.65 }}
+                      className="font-mono text-[12px]"
+                      style={{
+                        fontSize: '11px',
+                        opacity: isSelected ? 0.9 : 0.65,
+                      }}
                     >
                       {count}
                     </span>
@@ -425,134 +430,148 @@ export function ContextPickerPopover({
             </div>
           ) : null}
 
-          <div
-            id={listboxId}
-            role="listbox"
-            aria-label="Matching context items"
-            aria-busy={searchQuery.isFetching}
-            style={{
-              maxHeight: '264px',
-              overflowY: 'auto',
-            }}
-          >
-            {searchQuery.isPending && items.length === 0 ? (
-              <div className="space-y-1" style={{ padding: '0.25rem 0' }}>
-                <div className="skeleton" style={{ height: '46px' }} />
-                <div className="skeleton" style={{ height: '46px' }} />
-                <div className="skeleton" style={{ height: '46px' }} />
-              </div>
-            ) : searchQuery.isError ? (
-              <div
-                className="rounded-xl border border-red-400/35 bg-red-500/15 px-3 py-2"
-                style={{ margin: '0.25rem 0' }}
-              >
-                <p className="text-[12px] text-red-300">
-                  {searchQuery.error instanceof Error
-                    ? searchQuery.error.message
-                    : 'Could not search context items'}
-                </p>
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => void searchQuery.refetch()}
-                  className="press cursor-pointer rounded-full border border-red-400/35 px-2.5 py-0.5 text-[12px] font-medium text-red-300 transition-colors hover:bg-white/[0.08]"
-                  style={{ marginTop: '0.45rem' }}
-                >
-                  Retry
-                </button>
-              </div>
-            ) : items.length === 0 ? (
-              <p
-                dir="auto"
-                className="px-3 py-4 text-[12px] text-muted"
-                style={{ textAlign: 'center' }}
-              >
-                {query.trim()
-                  ? `No matches for “${query.trim()}”`
-                  : 'No context items available'}
+          {searchQuery.isPending && items.length === 0 ? (
+            <div
+              role="status"
+              aria-label="Searching context items"
+              aria-busy="true"
+              className="space-y-1"
+              style={{ padding: '0.25rem 0' }}
+            >
+              <div className="skeleton" style={{ height: '46px' }} />
+              <div className="skeleton" style={{ height: '46px' }} />
+              <div className="skeleton" style={{ height: '46px' }} />
+            </div>
+          ) : searchQuery.isError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-400/35 px-3 py-2"
+              style={{
+                margin: '0.25rem 0',
+                backgroundColor: 'rgb(239 68 68 / 0.15)',
+              }}
+            >
+              <p className="text-[12px] text-red-300">
+                {searchQuery.error instanceof Error
+                  ? searchQuery.error.message
+                  : 'Could not search context items'}
               </p>
-            ) : (
-              <div className="space-y-1">
-                {items.map((item, index) => {
-                  const key = getContextKey(item.kind, item.id);
-                  const isAttached = attachedKeys.has(key);
-                  const isActive = index === safeActiveIndex;
-                  const isDisabled = atCapacity && !isAttached;
-                  const optionId = `${baseId}-option-${index}`;
-                  const badgeText = item.badge ?? item.meta?.orgUnitId;
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => void searchQuery.refetch()}
+                className="press cursor-pointer rounded-full border border-red-400/35 px-2.5 py-0.5 text-[12px] font-medium text-red-300 transition-colors hover:bg-white/[0.08]"
+                style={{ marginTop: '0.45rem' }}
+              >
+                Retry
+              </button>
+            </div>
+          ) : items.length === 0 ? (
+            <p
+              role="status"
+              dir="auto"
+              className="px-3 text-[12px] text-muted"
+              style={{ textAlign: 'center', paddingBlock: '1rem' }}
+            >
+              {query.trim()
+                ? `No matches for “${query.trim()}”`
+                : 'No context items available'}
+            </p>
+          ) : (
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-label="Matching context items"
+              aria-busy={searchQuery.isFetching}
+              className="space-y-1"
+              style={{
+                maxHeight: '264px',
+                overflowY: 'auto',
+              }}
+            >
+              {items.map((item, index) => {
+                const key = getContextKey(item.kind, item.id);
+                const isAttached = attachedKeys.has(key);
+                const isActive = index === safeActiveIndex;
+                const isDisabled = atCapacity && !isAttached;
+                const optionId = `${baseId}-option-${index}`;
+                const badgeText = item.badge ?? item.meta?.orgUnitId;
 
-                  return (
-                    <button
-                      key={key}
-                      ref={(node) => {
-                        optionRefs.current[index] = node;
-                      }}
-                      id={optionId}
-                      type="button"
-                      role="option"
-                      aria-selected={isActive}
-                      aria-disabled={isDisabled}
-                      onMouseEnter={() => onActiveIndexChange(index)}
-                      onPointerDown={(e) => e.preventDefault()}
-                      onClick={() => handleSelectItem(item)}
-                      className={`press flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-start transition-colors ${
-                        isActive
-                          ? 'border-brand-glow/30 bg-brand-soft'
-                          : 'hover:bg-white/[0.08]'
-                      }`}
-                      style={{
-                        borderColor: isActive
-                          ? 'rgb(246 196 83 / 0.32)'
-                          : 'transparent',
-                        opacity: isDisabled ? 0.48 : 1,
-                        cursor: isDisabled ? 'not-allowed' : 'pointer',
-                      }}
+                return (
+                  <button
+                    key={key}
+                    ref={(node) => {
+                      optionRefs.current[index] = node;
+                    }}
+                    id={optionId}
+                    type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    aria-disabled={isDisabled}
+                    onMouseEnter={() => onActiveIndexChange(index)}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelectItem(item)}
+                    className={`press flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-start transition-colors ${
+                      isActive
+                        ? 'border-brand-glow/30 bg-brand-soft'
+                        : 'hover:bg-white/[0.08]'
+                    }`}
+                    style={{
+                      borderColor: isActive
+                        ? 'rgb(246 196 83 / 0.32)'
+                        : 'transparent',
+                      opacity: isDisabled ? 0.48 : 1,
+                      cursor: isDisabled ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <span
+                      className="flex min-w-0 items-center"
+                      style={{ gap: '0.625rem' }}
                     >
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        {renderKindIconWell(item)}
-                        <span className="min-w-0">
+                      {renderKindIconWell(item)}
+                      <span className="min-w-0">
+                        <span
+                          dir="auto"
+                          className="truncate text-[13px] font-medium leading-snug text-ink"
+                          style={{ display: 'block' }}
+                        >
+                          {renderHighlightedText(item.label, query)}
+                        </span>
+                        {item.subtitle ? (
                           <span
                             dir="auto"
-                            className="truncate text-[13px] font-medium leading-snug text-ink"
+                            className="truncate text-[12px] leading-snug text-muted"
                             style={{ display: 'block' }}
                           >
-                            {renderHighlightedText(item.label, query)}
+                            {renderHighlightedText(item.subtitle, query)}
                           </span>
-                          {item.subtitle ? (
-                            <span
-                              dir="auto"
-                              className="truncate text-[12px] leading-snug text-muted"
-                              style={{ display: 'block' }}
-                            >
-                              {renderHighlightedText(item.subtitle, query)}
-                            </span>
-                          ) : null}
-                        </span>
+                        ) : null}
                       </span>
+                    </span>
 
-                      <span className="flex shrink-0 items-center gap-1.5">
-                        {badgeText ? (
-                          <Badge className={getItemBadgeClass(item)}>
-                            {badgeText}
-                          </Badge>
-                        ) : null}
-                        {isAttached ? (
-                          <Check
-                            className="h-3.5 w-3.5 shrink-0 text-brand-text"
-                            aria-label="Attached"
-                          />
-                        ) : null}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {badgeText ? (
+                        <Badge className={getItemBadgeClass(item)}>
+                          {badgeText}
+                        </Badge>
+                      ) : null}
+                      {isAttached ? (
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0 text-brand-text"
+                          aria-label="Attached"
+                        />
+                      ) : null}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div
-            className="flex items-center justify-between gap-2 font-mono text-[11px] text-muted"
+            className="flex items-center justify-between gap-2 font-mono text-[12px] text-muted"
             style={{
+              fontSize: '11px',
               marginTop: '0.4rem',
               paddingTop: '0.4rem',
               paddingInline: '0.35rem',

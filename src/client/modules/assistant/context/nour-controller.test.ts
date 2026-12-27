@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_ATTACHED_CONTEXTS } from '@shared/schemas';
+import { MAX_ATTACHED_CONTEXTS } from '@shared/constants';
 import type { AssistantContextItem } from '@shared/types';
 import type { MorphRect } from '../utils/nour-morph';
 import {

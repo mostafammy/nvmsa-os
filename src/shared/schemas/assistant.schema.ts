@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { SCORE_MODIFIERS, SCORING_PILLARS } from '../constants/scoring';
+import {
+  MAX_ATTACHED_CONTEXTS,
+  SCORE_MODIFIERS,
+  SCORING_PILLARS,
+} from '../constants/scoring';
 import {
   IngestAnalyzeResponseSchema,
   IngestionProposalPreviewSchema,
@@ -235,7 +239,7 @@ export const AssistantUiArtifactSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-export const MAX_ATTACHED_CONTEXTS = 5;
+export { MAX_ATTACHED_CONTEXTS };
 
 export const AssistantContextKindSchema = z.enum(['member', 'rule', 'unit']);
 

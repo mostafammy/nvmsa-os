@@ -13,7 +13,7 @@ export interface AttachedContextBarProps {
 function getRuleBadgeClass(item: AssistantContextItem): string {
   const pts = item.meta?.pointsX100;
   if (pts !== undefined && pts < 0) {
-    return 'border-red-400/35 bg-red-500/15 text-red-300';
+    return 'border-red-400/35 bg-surface/85 text-red-300';
   }
   return 'border-brand-glow/30 bg-brand-soft text-brand-text';
 }
@@ -93,7 +93,7 @@ export function AttachedContextBar({
                   color: 'rgb(246 196 83 / 0.8)',
                 }}
               >
-                <X className="h-3 w-3" aria-hidden="true" />
+                <X style={{ width: '12px', height: '12px' }} aria-hidden="true" />
               </button>
             </span>
           );
@@ -157,7 +157,7 @@ export function AttachedContextBar({
                 height: '22px',
               }}
             >
-              <X className="h-3 w-3" aria-hidden="true" />
+              <X style={{ width: '12px', height: '12px' }} aria-hidden="true" />
             </button>
           </span>
         );
