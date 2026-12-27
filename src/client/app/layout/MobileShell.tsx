@@ -1,12 +1,12 @@
 import { lazy, Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { NourControllerProvider } from '../../modules/assistant';
+import { NourControllerProvider } from '../../modules/assistant/context/NourControllerContext';
 import { OS_MODULES } from '../modules.registry';
 import { BottomNav } from './BottomNav';
 import { SafeAreaHeader } from './SafeAreaHeader';
 
 const LazyNourFab = lazy(() =>
-  import('../../modules/assistant').then((m) => ({ default: m.NourFab })),
+  import('../../modules/assistant/components/NourFab').then((m) => ({ default: m.NourFab })),
 );
 
 export function MobileShell() {
