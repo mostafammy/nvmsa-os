@@ -4,7 +4,7 @@ import { invalidateMemberScoringQueries } from './scoring-cache';
 import { scoringKeys } from './scoring.queries';
 
 describe('invalidateMemberScoringQueries', () => {
-  it('invalidates all 6 member scoring query keys and awaits every call', async () => {
+  it('invalidates all 7 member scoring query keys and awaits every call', async () => {
     const pendingResolvers: Array<() => void> = [];
     const invalidateQueries = vi.fn(
       () =>
@@ -19,12 +19,15 @@ describe('invalidateMemberScoringQueries', () => {
       settled = true;
     });
 
-    expect(invalidateQueries).toHaveBeenCalledTimes(6);
+    expect(invalidateQueries).toHaveBeenCalledTimes(7);
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: scoringKeys.memberScorecard('u1', 'M1'),
     });
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: scoringKeys.publicProfile('u1', 'M1'),
+    });
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['scoring', 'u1', 'me'],
     });
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ['scoring', 'u1', 'leaderboard'],

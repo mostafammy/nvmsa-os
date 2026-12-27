@@ -12,6 +12,7 @@ export async function invalidateMemberScoringQueries(
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: scoringKeys.memberScorecard(userId, memberId) }),
     queryClient.invalidateQueries({ queryKey: scoringKeys.publicProfile(userId, memberId) }),
+    queryClient.invalidateQueries({ queryKey: ['scoring', userId, 'me'] }),
     queryClient.invalidateQueries({ queryKey: ['scoring', userId, 'leaderboard'] }),
     queryClient.invalidateQueries({ queryKey: scoringKeys.registry(userId) }),
     queryClient.invalidateQueries({ queryKey: ['scoring', userId, 'audit'] }),
