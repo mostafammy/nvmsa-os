@@ -71,23 +71,25 @@ function scoreDirectMemberFields(
 
   // Future phone field scorer plugs in here (capability-gated like email).
 
-  const normName = normalizeArabic(member.fullName);
-  if (normName === normalizedQuery) {
-    best = updateBest(best, 0.98, 'name');
-  } else if (normName.startsWith(normalizedQuery)) {
-    best = updateBest(best, 0.95, 'name');
-  } else if (normName.includes(normalizedQuery)) {
-    best = updateBest(best, 0.85, 'name');
-  }
+  if (normalizedQuery) {
+    const normName = normalizeArabic(member.fullName);
+    if (normName === normalizedQuery) {
+      best = updateBest(best, 0.98, 'name');
+    } else if (normName.startsWith(normalizedQuery)) {
+      best = updateBest(best, 0.95, 'name');
+    } else if (normName.includes(normalizedQuery)) {
+      best = updateBest(best, 0.85, 'name');
+    }
 
-  for (const alias of member.searchAliases ?? []) {
-    const normAlias = normalizeArabic(alias);
-    if (normAlias === normalizedQuery) {
-      best = updateBest(best, 0.94, 'alias');
-    } else if (normAlias.startsWith(normalizedQuery)) {
-      best = updateBest(best, 0.92, 'alias');
-    } else if (normAlias.includes(normalizedQuery)) {
-      best = updateBest(best, 0.82, 'alias');
+    for (const alias of member.searchAliases ?? []) {
+      const normAlias = normalizeArabic(alias);
+      if (normAlias === normalizedQuery) {
+        best = updateBest(best, 0.94, 'alias');
+      } else if (normAlias.startsWith(normalizedQuery)) {
+        best = updateBest(best, 0.92, 'alias');
+      } else if (normAlias.includes(normalizedQuery)) {
+        best = updateBest(best, 0.82, 'alias');
+      }
     }
   }
 

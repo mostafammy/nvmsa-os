@@ -201,11 +201,21 @@ export function ContextPickerPopover({
     [searchQuery.data?.items],
   );
 
+  const visibleItems = useMemo(
+    () => (searchQuery.isError ? [] : items),
+    [searchQuery.isError, items],
+  );
+
+  const listboxVisible =
+    !searchQuery.isError &&
+    !(searchQuery.isPending && items.length === 0) &&
+    visibleItems.length > 0;
+
   const countsByKind = searchQuery.data?.countsByKind;
 
   useEffect(() => {
-    onItemsChange?.(open ? items : []);
-  }, [open, items, onItemsChange]);
+    onItemsChange?.(open ? visibleItems : []);
+  }, [open, visibleItems, onItemsChange]);
 
   useEffect(() => {
     if (!open || mode !== 'button') return;
@@ -216,14 +226,16 @@ export function ContextPickerPopover({
   }, [open, mode]);
 
   const safeActiveIndex =
-    items.length === 0 ? -1 : Math.max(0, Math.min(activeIndex, items.length - 1));
+    visibleItems.length === 0
+      ? -1
+      : Math.max(0, Math.min(activeIndex, visibleItems.length - 1));
 
   useEffect(() => {
     if (!open) return;
-    if (items.length > 0 && activeIndex >= items.length) {
+    if (visibleItems.length > 0 && activeIndex >= visibleItems.length) {
       onActiveIndexChange(0);
     }
-  }, [open, items.length, activeIndex, onActiveIndexChange]);
+  }, [open, visibleItems.length, activeIndex, onActiveIndexChange]);
 
   useEffect(() => {
     if (!open || safeActiveIndex < 0) return;
@@ -234,7 +246,9 @@ export function ContextPickerPopover({
   }, [open, safeActiveIndex]);
 
   const activeOptionId =
-    safeActiveIndex >= 0 ? `${baseId}-option-${safeActiveIndex}` : undefined;
+    listboxVisible && safeActiveIndex >= 0
+      ? `${baseId}-option-${safeActiveIndex}`
+      : undefined;
 
   const handleSelectItem = (item: AssistantContextItem) => {
     const isAttached = attachedKeys.has(getContextKey(item.kind, item.id));
@@ -245,24 +259,25 @@ export function ContextPickerPopover({
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      if (items.length === 0) return;
+      if (visibleItems.length === 0) return;
       onActiveIndexChange(
-        safeActiveIndex < items.length - 1 ? safeActiveIndex + 1 : 0,
+        safeActiveIndex < visibleItems.length - 1 ? safeActiveIndex + 1 : 0,
       );
       return;
     }
 
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      if (items.length === 0) return;
+      if (visibleItems.length === 0) return;
       onActiveIndexChange(
-        safeActiveIndex > 0 ? safeActiveIndex - 1 : items.length - 1,
+        safeActiveIndex > 0 ? safeActiveIndex - 1 : visibleItems.length - 1,
       );
       return;
     }
 
     if (event.key === 'Enter') {
-      const selected = items[safeActiveIndex];
+      const selected =
+        safeActiveIndex >= 0 ? visibleItems[safeActiveIndex] : undefined;
       if (!selected) return;
       event.preventDefault();
       handleSelectItem(selected);
@@ -339,7 +354,7 @@ export function ContextPickerPopover({
                 onKeyDown={handleSearchKeyDown}
                 role="combobox"
                 aria-expanded={open}
-                aria-controls={items.length > 0 ? listboxId : undefined}
+                aria-controls={listboxVisible ? listboxId : undefined}
                 aria-activedescendant={activeOptionId}
                 aria-autocomplete="list"
                 aria-label="Search members, rules, or units"
@@ -369,7 +384,7 @@ export function ContextPickerPopover({
                 className="font-mono text-[12px] text-muted"
                 style={{ fontSize: '11px' }}
               >
-                {searchQuery.isFetching ? 'Updating…' : `${items.length} shown`}
+                {searchQuery.isFetching ? 'Updating…' : `${visibleItems.length} shown`}
               </span>
             </div>
           )}
@@ -466,7 +481,7 @@ export function ContextPickerPopover({
                 Retry
               </button>
             </div>
-          ) : items.length === 0 ? (
+          ) : visibleItems.length === 0 ? (
             <p
               role="status"
               dir="auto"
@@ -489,7 +504,7 @@ export function ContextPickerPopover({
                 overflowY: 'auto',
               }}
             >
-              {items.map((item, index) => {
+              {visibleItems.map((item, index) => {
                 const key = getContextKey(item.kind, item.id);
                 const isAttached = attachedKeys.has(key);
                 const isActive = index === safeActiveIndex;

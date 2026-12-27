@@ -225,6 +225,7 @@ export function PromptInput({
     inlineMatchRef.current = null;
     setOpenPopover((prev) => (prev === 'context' ? null : prev));
     setContextQuery('');
+    setContextKind('all');
     setContextActiveIndex(0);
     if (refocusTextarea) {
       window.requestAnimationFrame(() => {
@@ -254,6 +255,7 @@ export function PromptInput({
           setContextActiveIndex(0);
         }
         if (openPopover !== 'context') {
+          setContextKind('all');
           setOpenPopover('context');
           setExpanded(true);
         }

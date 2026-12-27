@@ -300,6 +300,12 @@ describe('MemberContextSearchProvider', () => {
     expect(byName[0]?.item.subtitle).toBe('NVMSA-2627-031 · ACTIVE');
     expect(JSON.stringify(byName[0])).not.toContain('@');
   });
+
+  it('returns empty results for diacritic or tatweel-only queries that normalize to empty string', async () => {
+    const provider = createProvider();
+
+    expect(await provider.search('ـ', SECGEN_ACTOR, 10)).toEqual([]);
+  });
 });
 
 describe('ScoringRuleContextSearchProvider', () => {
