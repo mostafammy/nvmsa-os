@@ -112,16 +112,28 @@ export class OrgUnitContextSearchProvider implements ContextSearchProvider {
 
   async search(
     query: string,
-    _actor: SeatSessionUser,
+    actor: SeatSessionUser,
     limit: number,
   ): Promise<AssistantContextSearchHit[]> {
-    if (limit <= 0) return [];
+    const result = await this.searchWithTotal(query, actor, limit);
+    return result.hits;
+  }
+
+  async searchWithTotal(
+    query: string,
+    _actor: SeatSessionUser,
+    limit: number,
+  ): Promise<{ hits: AssistantContextSearchHit[]; total: number }> {
+    if (limit <= 0) return { hits: [], total: 0 };
 
     const trimmed = query.trim();
     if (!trimmed) {
-      return CANONICAL_ORG_UNITS.slice(0, limit).map((unit) =>
-        toUnitContextHit(unit, 1.0, 'unit'),
-      );
+      return {
+        total: CANONICAL_ORG_UNITS.length,
+        hits: CANONICAL_ORG_UNITS.slice(0, limit).map((unit) =>
+          toUnitContextHit(unit, 1.0, 'unit'),
+        ),
+      };
     }
 
     const lowerQuery = trimmed.toLowerCase();
@@ -134,14 +146,18 @@ export class OrgUnitContextSearchProvider implements ContextSearchProvider {
       }
     }
 
-    return hits
-      .sort((a, b) => {
-        if (Math.abs(b.match.score - a.match.score) > 1e-6) {
-          return b.match.score - a.match.score;
-        }
-        return a.unit.code.localeCompare(b.unit.code);
-      })
-      .slice(0, limit)
-      .map(({ unit, match }) => toUnitContextHit(unit, match.score, match.matchedField));
+    const sorted = hits.sort((a, b) => {
+      if (Math.abs(b.match.score - a.match.score) > 1e-6) {
+        return b.match.score - a.match.score;
+      }
+      return a.unit.code.localeCompare(b.unit.code);
+    });
+
+    return {
+      total: sorted.length,
+      hits: sorted
+        .slice(0, limit)
+        .map(({ unit, match }) => toUnitContextHit(unit, match.score, match.matchedField)),
+    };
   }
 }

@@ -92,25 +92,27 @@ export class ContextSearchService {
     }
 
     const settled = await Promise.allSettled(
-      activeProviders.map(async (provider) => ({
-        kind: provider.kind,
-        hits: await provider.search(normalizedQuery, actor, limit),
-      })),
+      activeProviders.map(async (provider) => {
+        const result = provider.searchWithTotal
+          ? await provider.searchWithTotal(normalizedQuery, actor, limit)
+          : await provider
+              .search(normalizedQuery, actor, limit)
+              .then((hits) => ({ hits, total: hits.length }));
+        return { kind: provider.kind, ...result };
+      }),
     );
 
     const hitsByKind: Partial<Record<AssistantContextKind, AssistantContextSearchHit[]>> = {};
     for (const result of settled) {
       if (result.status !== 'fulfilled') continue;
-      const { kind, hits } = result.value;
+      const { kind, hits, total } = result.value;
       const bucket = hitsByKind[kind] ?? [];
       bucket.push(...hits);
       hitsByKind[kind] = bucket;
+      countsByKind[kind] += total;
     }
 
     const items = mergeBalancedHits(hitsByKind, limit);
-    for (const hit of items) {
-      countsByKind[hit.item.kind] += 1;
-    }
 
     return {
       query: normalizedQuery,

@@ -81,10 +81,19 @@ export class ScoringRuleContextSearchProvider implements ContextSearchProvider {
 
   async search(
     query: string,
-    _actor: SeatSessionUser,
+    actor: SeatSessionUser,
     limit: number,
   ): Promise<AssistantContextSearchHit[]> {
-    if (limit <= 0) return [];
+    const result = await this.searchWithTotal(query, actor, limit);
+    return result.hits;
+  }
+
+  async searchWithTotal(
+    query: string,
+    _actor: SeatSessionUser,
+    limit: number,
+  ): Promise<{ hits: AssistantContextSearchHit[]; total: number }> {
+    if (limit <= 0) return { hits: [], total: 0 };
 
     const activeRules = (await this.ruleRepo.listActiveRules())
       .filter((rule) => rule.isActive)
@@ -92,9 +101,12 @@ export class ScoringRuleContextSearchProvider implements ContextSearchProvider {
 
     const trimmed = query.trim();
     if (!trimmed) {
-      return activeRules
-        .slice(0, limit)
-        .map((rule) => toRuleContextHit(rule, 1.0, 'code'));
+      return {
+        total: activeRules.length,
+        hits: activeRules
+          .slice(0, limit)
+          .map((rule) => toRuleContextHit(rule, 1.0, 'code')),
+      };
     }
 
     const lowerQuery = trimmed.toLowerCase();
@@ -107,14 +119,18 @@ export class ScoringRuleContextSearchProvider implements ContextSearchProvider {
       }
     }
 
-    return hits
-      .sort((a, b) => {
-        if (Math.abs(b.match.score - a.match.score) > 1e-6) {
-          return b.match.score - a.match.score;
-        }
-        return a.rule.ruleCode.localeCompare(b.rule.ruleCode);
-      })
-      .slice(0, limit)
-      .map(({ rule, match }) => toRuleContextHit(rule, match.score, match.matchedField));
+    const sorted = hits.sort((a, b) => {
+      if (Math.abs(b.match.score - a.match.score) > 1e-6) {
+        return b.match.score - a.match.score;
+      }
+      return a.rule.ruleCode.localeCompare(b.rule.ruleCode);
+    });
+
+    return {
+      total: sorted.length,
+      hits: sorted
+        .slice(0, limit)
+        .map(({ rule, match }) => toRuleContextHit(rule, match.score, match.matchedField)),
+    };
   }
 }

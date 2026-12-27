@@ -216,7 +216,7 @@ describe('ContextSearchService', () => {
     expect(response.countsByKind).toEqual({ member: 0, rule: 1, unit: 0 });
   });
 
-  it('guarantees balanced multi-kind representation and accurate countsByKind at limit 9', async () => {
+  it('guarantees balanced multi-kind representation and reports true total countsByKind at limit 9', async () => {
     const memberHits = Array.from({ length: 12 }, (_, idx) =>
       makeHit('member', `NVMSA-2627-${idx + 1}`, `Member ${idx + 1}`, 0.99 - idx * 0.005),
     );
@@ -236,7 +236,36 @@ describe('ContextSearchService', () => {
     const response = await service.search({ q: 'sc', limit: 9 }, SECGEN_ACTOR);
 
     expect(response.items).toHaveLength(9);
-    expect(response.countsByKind).toEqual({ member: 3, rule: 3, unit: 3 });
+    expect(response.countsByKind).toEqual({ member: 12, rule: 3, unit: 3 });
+  });
+
+  it('uses searchWithTotal when provided so countsByKind reflects full totals beyond limit', async () => {
+    const memberSlice = Array.from({ length: 4 }, (_, idx) =>
+      makeHit('member', `NVMSA-2627-${idx + 1}`, `Member ${idx + 1}`, 0.99 - idx * 0.01),
+    );
+    const ruleSlice = Array.from({ length: 2 }, (_, idx) =>
+      makeHit('rule', `R-${idx + 1}`, `Rule ${idx + 1}`, 0.85 - idx * 0.01),
+    );
+
+    const service = new ContextSearchService([
+      {
+        kind: 'member',
+        canSearch: () => true,
+        search: async () => memberSlice,
+        searchWithTotal: async () => ({ hits: memberSlice, total: 142 }),
+      },
+      {
+        kind: 'rule',
+        canSearch: () => true,
+        search: async () => ruleSlice,
+        searchWithTotal: async () => ({ hits: ruleSlice, total: 38 }),
+      },
+    ]);
+
+    const response = await service.search({ q: '', limit: 6 }, SECGEN_ACTOR);
+
+    expect(response.items).toHaveLength(6);
+    expect(response.countsByKind).toEqual({ member: 142, rule: 38, unit: 0 });
   });
 
   it('still returns results from healthy providers when one provider rejects', async () => {

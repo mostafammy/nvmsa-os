@@ -135,13 +135,22 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
     actor: SeatSessionUser,
     limit: number,
   ): Promise<AssistantContextSearchHit[]> {
-    if (limit <= 0) return [];
+    const result = await this.searchWithTotal(query, actor, limit);
+    return result.hits;
+  }
+
+  async searchWithTotal(
+    query: string,
+    actor: SeatSessionUser,
+    limit: number,
+  ): Promise<{ hits: AssistantContextSearchHit[]; total: number }> {
+    if (limit <= 0) return { hits: [], total: 0 };
 
     const includeEmail = canViewMemberEmails(actor);
     const trimmed = query.trim();
 
     if (!includeEmail && trimmed.includes('@')) {
-      return [];
+      return { hits: [], total: 0 };
     }
 
     const rows = await this.registryRepo.listMembers({
@@ -154,9 +163,12 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
       .sort((a, b) => a.fullName.localeCompare(b.fullName));
 
     if (!trimmed) {
-      return activeMembers
-        .slice(0, limit)
-        .map((member) => toMemberContextHit(member, 1.0, 'name', includeEmail));
+      return {
+        total: activeMembers.length,
+        hits: activeMembers
+          .slice(0, limit)
+          .map((member) => toMemberContextHit(member, 1.0, 'name', includeEmail)),
+      };
     }
 
     const lowerQuery = trimmed.toLowerCase();
@@ -191,7 +203,7 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
       const fallback = defaultDeterministicMatcher.resolveWithIndex(
         index,
         { query: trimmed },
-        limit,
+        MAX_DIRECTORY_FETCH,
       );
       for (const candidate of fallback.matches) {
         const scored = scoreMemberAgainstQuery(candidate, queryTokens);
@@ -209,16 +221,20 @@ export class MemberContextSearchProvider implements ContextSearchProvider {
       }
     }
 
-    return [...bestByMemberId.values()]
-      .sort((a, b) => {
-        if (Math.abs(b.match.score - a.match.score) > 1e-6) {
-          return b.match.score - a.match.score;
-        }
-        return a.member.fullName.localeCompare(b.member.fullName);
-      })
-      .slice(0, limit)
-      .map(({ member, match }) =>
-        toMemberContextHit(member, match.score, match.matchedField, includeEmail),
-      );
+    const sorted = [...bestByMemberId.values()].sort((a, b) => {
+      if (Math.abs(b.match.score - a.match.score) > 1e-6) {
+        return b.match.score - a.match.score;
+      }
+      return a.member.fullName.localeCompare(b.member.fullName);
+    });
+
+    return {
+      total: sorted.length,
+      hits: sorted
+        .slice(0, limit)
+        .map(({ member, match }) =>
+          toMemberContextHit(member, match.score, match.matchedField, includeEmail),
+        ),
+    };
   }
 }
