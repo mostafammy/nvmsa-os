@@ -49,6 +49,8 @@ export function MemberAdjustScoreTab({
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
   useEffect(() => {
+    setNotes('');
+    setReason('');
     setDuplicateWarning(null);
   }, [memberId]);
 
